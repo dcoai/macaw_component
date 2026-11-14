@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.12.0 (2026-11-14)
+
+**On macaw_data 0.17** (#52). macaw_component depends on `macaw_data ~> 0.17.0`, so a host can take macaw_data's `Macaw.Data.Format` (macaw#323). Nothing in macaw_component's API changes. It is breaking only for an adopter pinning macaw_data `~> 0.14`, `~> 0.15` or `~> 0.16`.
+
+### Upgrading from 0.11.x
+
+1. **Depend on `macaw_component ~> 0.12.0` and `macaw_data ~> 0.17.0`.** No macaw_component call changes.
+2. **For any call you make into macaw_data directly,** follow its upgrading notes for 0.15, 0.16 and 0.17. The likeliest to reach a component's host: `Finish.ceiling/2` refuses a budget that is neither `nil` nor a positive integer, a source's table naming a window field refuses rows out of that field's order, and macaw_data's conformance kit checks `:push`, `:deliveries` and `:monitor` more strictly.
+
+### Changes
+
+- **Depends on macaw_data 0.17** (#52, #53). The conformance kit reads a fixture's rows through `Macaw.Data.Table.rows/1` as before. Its table has no source origin, so 0.17's window-order rule doesn't reach it. No fixture, check or call needed changing.
+
 ## v0.11.0 (2026-11-11)
 
 **Event links: controls that work with no socket** (#48). A host can give the context a link builder, and a component then renders a control as a plain `<a href>` before the socket connects, so a click works on a page served without one. Nothing breaks: a component that doesn't ask for a link renders as before.
