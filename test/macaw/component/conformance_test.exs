@@ -592,6 +592,9 @@ defmodule Macaw.Component.ConformanceTest do
   test "the bindings check passes a component that reads its fields from the context, and finds one that doesn't" do
     assert Conformance.check(Honest.Bound, @bound) == []
 
+    placed = Delivery.table!(Delivery.new!([%{name: "a", v: 1, w: 2, at: {-73.5, 45.5}}]))
+    assert Macaw.Data.Table.column_type(placed, :at) == :point
+
     # Rows keyed by string, tuple rows with names and types, and a column map rename too.
     for points <- [
           Delivery.new!([%{"name" => "a", "v" => 1, "w" => 2}]),
@@ -599,6 +602,8 @@ defmodule Macaw.Component.ConformanceTest do
           Delivery.new!(%{name: ["a", "b"], v: [1, 2], w: [3, 4]}),
           # A table's rows are read as row maps.
           Delivery.new!(Delivery.table!(@points)),
+          # A table with a column of number pairs, packed as `:point` since macaw_data 0.18.
+          Delivery.new!(placed),
           # Honest.Bound draws `served.stale`, so a rename that lost it would change the render.
           Delivery.new!([%{name: "a", v: 1, w: 2}], served: [stale: true])
         ] do
