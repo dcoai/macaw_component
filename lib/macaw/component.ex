@@ -51,6 +51,12 @@ defmodule Macaw.Component do
   """
   @type order :: [{Schema.name() | {:role, String.t()}, :asc | :desc}]
 
+  @typedoc """
+  How a slot's rows may be reduced (spec/01 §1.4), the request's `reduce:`: a reducer by
+  name and its own count, `:none` for never, or `nil` for the host's default.
+  """
+  @type reducer :: {String.t(), pos_integer()} | :none | nil
+
   @typedoc "A fault: the path to the value, and why."
   @type fault :: {list(), term()}
 
@@ -70,6 +76,10 @@ defmodule Macaw.Component do
   @callback budget(slot :: String.t(), settings :: map(), size :: {number(), number()}) ::
               pos_integer() | nil
   @callback order(slot :: String.t(), settings :: map()) :: order()
+  @callback reducer(slot :: String.t(), settings :: map(), size :: {number(), number()}) ::
+              reducer()
+  @callback variables(settings :: map()) ::
+              {:ok, %{String.t() => Parameter.t()}} | {:error, [fault()]}
   @callback init(settings :: map(), Macaw.Component.Context.t()) :: value()
   @callback delivery(value(), slot :: String.t(), Macaw.Data.Delivery.t()) :: value()
   @callback size(value(), {number(), number()}) :: value()
@@ -82,6 +92,8 @@ defmodule Macaw.Component do
 
   @optional_callbacks budget: 3,
                       order: 2,
+                      reducer: 3,
+                      variables: 1,
                       init: 2,
                       delivery: 3,
                       size: 2,
@@ -184,30 +196,67 @@ defmodule Macaw.Component do
 
   @doc """
   Given settings checked against the component's parameters, defaults filled in
-  (`Macaw.Data.Parameter.validate/2`).
+  (`Macaw.Data.Parameter.validate/2`). For a component with `variables/1`, a qualified
+  name given (`"<qualifier>.<variable>"`, no parameter's name) is checked against
+  `variables/2`'s parameter of that name as a literal, its type and values, and kept; one
+  it doesn't answer is `:unknown_param`. Qualified names aren't filled in: one not given
+  holds the document's own value. They are checked once the parameters' settings pass,
+  since the variables follow from those.
   """
   @spec settings(module(), map()) :: {:ok, map()} | {:error, [fault(), ...]}
   def settings(module, given) when is_map(given) do
     with {:ok, parameters} <- parameters(module) do
-      Parameter.validate(parameters, given)
+      {qualified, own} = qualified_given(module, parameters, given)
+
+      with {:ok, settings} <- Parameter.validate(parameters, own) do
+        literal_variables(module, parameters, settings, qualified)
+      end
+    end
+  end
+
+  # The qualified names given, apart from the parameters' own, for a component with
+  # variables/1; for one without, every name is its parameters', so an unknown one is
+  # reported with every other fault.
+  defp qualified_given(module, parameters, given) do
+    if exported?(module, :variables, 1) do
+      Map.split_with(given, fn {name, _} ->
+        not Map.has_key?(parameters, name) and qualified?(name)
+      end)
+    else
+      {%{}, given}
+    end
+  end
+
+  defp literal_variables(_module, _parameters, settings, qualified)
+       when map_size(qualified) == 0,
+       do: {:ok, settings}
+
+  defp literal_variables(module, parameters, settings, qualified) do
+    with {:ok, variables} <- variables_of(module, parameters, settings) do
+      unknown =
+        for name <- Map.keys(qualified),
+            not Map.has_key?(variables, name),
+            do: {[name], :unknown_param}
+
+      known = Map.take(qualified, Map.keys(variables))
+
+      case Parameter.validate(Map.take(variables, Map.keys(known)), known) do
+        {:ok, values} -> answer(unknown, Map.merge(settings, values))
+        {:error, faults} -> answer(unknown ++ faults, settings)
+      end
     end
   end
 
   @doc """
   The component's configured declarations for given settings: the settings validated, then
-  `declarations/1` called with every bindable parameter at its default (spec/01 §1.1), and
-  its answer built by `Macaw.Component.Declarations.new/2`.
+  `declarations/1` called with every bindable parameter at its default and no qualified
+  parameter (spec/01 §1.1), and its answer built by `Macaw.Component.Declarations.new/2`.
   """
   @spec declarations(module(), map()) :: {:ok, Declarations.t()} | {:error, [fault(), ...]}
   def declarations(module, given) when is_map(given) do
     with {:ok, parameters} <- parameters(module),
-         {:ok, settings} <- Parameter.validate(parameters, given) do
-      fixed =
-        for {name, %{bindable: true, default: default}} <- parameters,
-            into: settings,
-            do: {name, default}
-
-      case module.declarations(fixed) do
+         {:ok, settings} <- settings(module, given) do
+      case module.declarations(fixed(parameters, settings)) do
         {:ok, answer} when is_list(answer) or is_map(answer) -> Declarations.new(answer, module)
         {:error, [_ | _] = faults} -> {:error, faults}
         other -> {:error, [{[], {:bad_declarations, other}}]}
@@ -231,6 +280,208 @@ defmodule Macaw.Component do
     else
       {:ok, nil}
     end
+  end
+
+  @doc """
+  How a slot's rows may be reduced at a size (spec/01 §1.4), the `reduce:` a host puts in
+  the slot's request: `{:ok, nil}` for a component without `reducer/3`, else `{:ok, answer}`
+  for `{name, count}` (a non-empty name and a positive integer), `:none` or `nil`, and
+  `{:error, {:bad_reducer, answer}}` otherwise. Whether the name is a registered reducer
+  is the host's to judge, where its registry is.
+  """
+  @spec reducer(module(), String.t(), map(), {number(), number()}) ::
+          {:ok, reducer()} | {:error, {:bad_reducer, term()}}
+  def reducer(module, slot, settings, {_w, _h} = size) when is_binary(slot) do
+    if exported?(module, :reducer, 3) do
+      case module.reducer(slot, settings, size) do
+        answer when answer in [nil, :none] ->
+          {:ok, answer}
+
+        {name, count} = answer
+        when is_binary(name) and name != "" and is_integer(count) and count > 0 ->
+          {:ok, answer}
+
+        other ->
+          {:error, {:bad_reducer, other}}
+      end
+    else
+      {:ok, nil}
+    end
+  end
+
+  @doc """
+  The qualified parameters of a component's document parameter (spec/01 §1.1): the
+  settings validated by `settings/2`, then `variables/1` called with every bindable
+  parameter at its default and no qualified one, as `declarations/1` is. `{:ok, %{}}` for a
+  component without `variables/1`; else `{:ok, parameters}`, each name
+  `"<qualifier>.<variable>"`, each parameter checked by `Macaw.Data.Parameter.check/1`
+  and answered with `bindable` set: `true` when it has a default and a type other than
+  `:term`, else `false`. A component with `variables/1` and no `{:document, type}`
+  parameter is `{:error, [{[], :no_document}]}`; a name that is no qualified name
+  `:not_qualified` at it, one a parameter has `:shadows_parameter`; an answer of neither
+  shape `{:error, [{[], {:bad_variables, answer}}]}`; the component's own faults (a document
+  that doesn't validate) pass through.
+  """
+  @spec variables(module(), map()) ::
+          {:ok, %{String.t() => Parameter.t()}} | {:error, [fault(), ...]}
+  def variables(module, given) when is_map(given) do
+    with {:ok, parameters} <- parameters(module),
+         {:ok, settings} <- settings(module, given) do
+      variables_of(module, parameters, settings)
+    end
+  end
+
+  defp variables_of(module, parameters, settings) do
+    cond do
+      not exported?(module, :variables, 1) ->
+        {:ok, %{}}
+
+      not Enum.any?(parameters, &match?({_, %{type: {:document, _}}}, &1)) ->
+        {:error, [{[], :no_document}]}
+
+      true ->
+        case module.variables(fixed(parameters, settings)) do
+          {:ok, %{} = variables} when not is_struct(variables) ->
+            checked_variables(variables, parameters)
+
+          {:error, [_ | _] = faults} ->
+            {:error, faults}
+
+          other ->
+            {:error, [{[], {:bad_variables, other}}]}
+        end
+    end
+  end
+
+  defp checked_variables(variables, parameters) do
+    faults =
+      Enum.flat_map(variables, fn {name, parameter} ->
+        named =
+          cond do
+            not qualified?(name) -> [{[name], :not_qualified}]
+            Map.has_key?(parameters, name) -> [{[name], :shadows_parameter}]
+            true -> []
+          end
+
+        checked =
+          case Parameter.check(parameter) do
+            :ok -> []
+            {:error, faults} -> for {path, reason} <- faults, do: {[name | path], reason}
+          end
+
+        named ++ checked
+      end)
+
+    answer(
+      faults,
+      Map.new(variables, fn {name, parameter} ->
+        {name, Map.put(parameter, :bindable, bindable_variable?(parameter))}
+      end)
+    )
+  end
+
+  defp bindable_variable?(parameter),
+    do: Map.has_key?(parameter, :default) and parameter.type != :term
+
+  # "<qualifier>.<variable>": a dot with a non-empty name on each side.
+  defp qualified?(name) when is_binary(name) do
+    case String.split(name, ".", parts: 2) do
+      [qualifier, variable] -> qualifier != "" and variable != ""
+      [_name] -> false
+    end
+  end
+
+  defp qualified?(_name), do: false
+
+  # Settings as declarations/1 and variables/1 take them: the parameters' own, every
+  # bindable one at its default (spec/01 §1.1).
+  defp fixed(parameters, settings) do
+    own = Map.take(settings, Map.keys(parameters))
+
+    for {name, %{bindable: true, default: default}} <- parameters,
+        into: own,
+        do: {name, default}
+  end
+
+  @doc """
+  A cell's settings as a document writes them (spec/01 §1.1): each value a literal or a
+  binding to a state source, `{:state, name}`, checked against the component's parameters
+  and its qualified parameters (`variables/2`), and each binding against `states`, the
+  declared state sources by name, each `%{type: type}` with an optional `values` list.
+  `{:ok, bound}`, each bound parameter's state source by parameter, or every fault at once,
+  each at `[param]`:
+
+  - the literals as `settings/2` judges them, first, since the variables follow from them;
+  - a parameter or qualified name the component doesn't have, `:unknown_param`;
+  - a state source not in `states`, `{:unknown_state, name}`;
+  - a parameter not `bindable`, or a qualified parameter of type `:term`,
+    `{:not_bindable, param}`; a qualified parameter without a default,
+    `:bindable_without_default`;
+  - a state of another type, `{:state_type, name, state_type, param_type}`;
+  - for a parameter with `values`, a state whose `values` are absent or not all among them,
+    `{:state_values, name}`.
+  """
+  @spec bind(module(), map(), %{String.t() => map()}) ::
+          {:ok, %{String.t() => String.t()}} | {:error, [fault(), ...]}
+  def bind(module, written, states) when is_map(written) and is_map(states) do
+    {bound, literals} = Map.split_with(written, &match?({_, {:state, _}}, &1))
+
+    with {:ok, parameters} <- parameters(module),
+         {:ok, settings} <- settings(module, literals),
+         {:ok, variables} <- variables_of(module, parameters, settings) do
+      bound
+      |> Enum.flat_map(fn {param, {:state, state}} ->
+        for reason <- binding_faults(param, state, parameters, variables, states),
+            do: {[param], reason}
+      end)
+      |> answer(Map.new(bound, fn {param, {:state, state}} -> {param, state} end))
+    end
+  end
+
+  defp binding_faults(param, state, parameters, variables, states) do
+    found =
+      case {Map.fetch(parameters, param), Map.fetch(variables, param)} do
+        {{:ok, parameter}, _} -> {:own, parameter}
+        {:error, {:ok, parameter}} -> {:qualified, parameter}
+        {:error, :error} -> :unknown
+      end
+
+    case {found, Map.fetch(states, state)} do
+      {:unknown, _} ->
+        [:unknown_param]
+
+      {_found, :error} ->
+        [{:unknown_state, state}]
+
+      {{kind, parameter}, {:ok, source}} ->
+        bindable_faults(param, kind, parameter) ++ state_faults(state, source, parameter)
+    end
+  end
+
+  defp bindable_faults(param, :qualified, %{type: :term}), do: [{:not_bindable, param}]
+
+  defp bindable_faults(_param, :qualified, parameter),
+    do: if(Map.has_key?(parameter, :default), do: [], else: [:bindable_without_default])
+
+  defp bindable_faults(param, :own, parameter),
+    do: if(Map.get(parameter, :bindable) == true, do: [], else: [{:not_bindable, param}])
+
+  defp state_faults(state, %{type: state_type} = source, %{type: type} = parameter) do
+    typed = if state_type == type, do: [], else: [{:state_type, state, state_type, type}]
+
+    valued =
+      case {Map.get(parameter, :values), Map.get(source, :values)} do
+        {nil, _held} ->
+          []
+
+        {values, [_ | _] = held} ->
+          if held -- values == [], do: [], else: [{:state_values, state}]
+
+        {_values, _none} ->
+          [{:state_values, state}]
+      end
+
+    typed ++ valued
   end
 
   @doc """

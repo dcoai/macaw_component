@@ -49,6 +49,10 @@ end
             pos_integer() | nil                                       # optional, §1.4
 @callback order(slot :: String.t(), settings :: map()) ::
             Macaw.Component.order()                                   # optional, §1.4
+@callback reducer(slot :: String.t(), settings :: map(), size :: {number(), number()}) ::
+            {String.t(), pos_integer()} | :none | nil                 # optional, §1.4
+@callback variables(settings :: map()) ::
+            {:ok, %{String.t() => Macaw.Data.Parameter.t()}} | {:error, [fault]}  # optional, §1.1
 # a :contained component's transitions, §7 of 02:
 @callback init(settings :: map(), Macaw.Component.Context.t()) :: value
 @callback delivery(value, slot :: String.t(), Macaw.Data.Delivery.t()) :: value
@@ -62,16 +66,18 @@ end
 @callback request(value, {name :: String.t(), payload :: term()}) :: {answer :: term(), value}
 ```
 
-- **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `order/2` and the transitions are optional callbacks with no default.
+- **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `order/2`, `reducer/3`, `variables/1` and the transitions are optional callbacks with no default.
 - **A `:contained` component may add** `init/3`, initialized again from the value it replaces; `tick_interval/1` and `tick/2`, a pair, stepping itself on the host's ticks; `clock/2`, the easing clock a host that ticks gives; and `request/2`, answering what its hook asks. Each is optional, so a component without them is contained as before. 02 §7.1–§7.4 specify them and their dispatch functions.
 - **`render/2`** answers any value of the `Phoenix.HTML.Safe` protocol: a HEEx render, `{:safe, iodata}`, or a string, escaped.
 
 **The dispatch functions** in `Macaw.Component` are how a host reaches a component. Each answers a value and never raises for a component's bad answer:
 - **`component?/1`**: whether a module is loaded and uses `Macaw.Component`. **`info/1`** answers its `__component__/0`, or `:error` for a module that is not a component.
 - **`parameters/1`**: `{:ok, parameters}` when every parameter passes `Macaw.Data.Parameter.check/1`, every name is a non-empty string and every bindable parameter has a default (§1.1), else `{:error, faults}`, each fault's path starting at the parameter's name.
-- **`settings/2`**: given settings checked against the parameters by `Macaw.Data.Parameter.validate/2`, defaults filled in: `{:ok, settings}` or `{:error, faults}`.
+- **`settings/2`**: given settings checked against the parameters by `Macaw.Data.Parameter.validate/2`, defaults filled in, and qualified parameters given as literals checked against `variables/2` (§1.1): `{:ok, settings}` or `{:error, faults}`.
+- **`variables/2`** and **`bind/3`**: a document parameter's qualified parameters, and a document's settings with their bindings to state checked (§1.1).
 - **`declarations/2`**: settings validated by `settings/2` first, then `declarations/1` called and its answer built by `Macaw.Component.Declarations.new/2` (§1.2): `{:ok, %Declarations{}}` or `{:error, faults}`. An answer of neither shape is `{:error, [{[], {:bad_declarations, answer}}]}`.
 - **`budget/4`**: `{:ok, nil}` for a component without `budget/3`; otherwise `{:ok, rows}` for a positive integer or `nil`, and `{:error, {:bad_budget, answer}}` for anything else.
+- **`reducer/4`**: `{:ok, nil}` for a component without `reducer/3`; otherwise `{:ok, reducer}` for `{name, count}`, `:none` or `nil`, and `{:error, {:bad_reducer, answer}}` for anything else (§1.4).
 - **`order/3`**: `{:ok, []}` for a component without `order/2`; otherwise `{:ok, order}` for an order whose field keys are of `Macaw.Data.Source.Order`'s shape and whose role keys pass the slot's declarations, and `{:error, {:bad_order, answer}}` for anything else (§1.4).
 - **`resolve_order/4`**: the same order in fields for a slot's resolved bindings, the one a request takes: `{:ok, order}` or `{:error, {:bad_order, answer}}` (§1.4).
 
@@ -108,6 +114,22 @@ A parameter's value in a document is a literal, or, when the parameter is `binda
 - **Declarations never read a bindable parameter,** so a binding can never change the page's shape after validation. `declarations/2` calls `declarations/1` with every bindable parameter at its **default**, whatever the settings give, and the kit checks that changing one changes no declaration (04 §2). The budget is the one exception (§1.4): it is a function evaluated at runtime, under a ceiling fixed at validation.
 - **A change to a bound parameter re-applies the component:** the host passes the new value through `bound/3` (02 §7), or, for a `:pure` component, renders it with the new settings. It re-fetches only when the slot's budget changes.
 - A design variable in visualize is a parameter (visualize#889); old untyped variables migrate as type `:term`.
+
+**Qualified parameters of a document parameter** (#54, for [macaw_frame 01 §5.4](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-variables)). Parameters are static, so `parameters/0` can't list the variables of the document a `{:document, type}` parameter holds (a design's `threshold`), though a page binds them as it binds any parameter. A component whose settings hold a document says what they are through the optional callback **`variables(settings)`**, `{:ok, %{name => parameter}}` or `{:error, faults}` (a document that doesn't validate):
+- **A qualified name** is `"<qualifier>.<variable>"`, a dot with a non-empty name on each side; the qualifier is the component's, the name its document gives the variables (`macaw_frame`'s `"vars.threshold"`). One that is no qualified name is `:not_qualified` at it, and one a parameter of `parameters/0` has is `:shadows_parameter`.
+- **Each is a parameter**, checked by `Macaw.Data.Parameter.check/1`, its faults under its name. Its `bindable` is not the component's to say: **it is bindable when it has a default and a type other than `:term`**, since a binding's value is its default until the state has one and a `:term` can't be type-checked against a state.
+- **`Macaw.Component.variables(module, settings)`** validates the settings by `settings/2`, then calls `variables/1` with every bindable parameter at its default and no qualified parameter, as `declarations/2` calls `declarations/1`, so the variables follow from the document alone. It answers `{:ok, %{}}` for a component without `variables/1`, `{:ok, parameters}` with each `bindable` set by the rule above, the component's own faults as given, `{[], :no_document}` for a component with `variables/1` and no `{:document, type}` parameter, and `{[], {:bad_variables, answer}}` for an answer of neither shape.
+- **A literal:** `settings/2` takes a qualified name given in the settings (a use site's value of a variable) and checks it against its parameter, its type and values, by `Parameter.validate/2`; a qualified name `variables/2` doesn't answer is `:unknown_param`. One not given is not filled in: the document's own value holds. Declarations never read one: `declarations/2` hands `declarations/1` the settings without them.
+- **A binding to a declared state source:** **`Macaw.Component.bind(module, settings, states)`** checks a cell's settings as a document writes them, each value a literal or `{:state, name}`, against the parameters and the qualified parameters, and each binding against `states`, the declared state sources, each `%{type: type}` and an optional `values` list ([macaw_compose 03 §1.4](https://github.com/dcoai/macaw/blob/main/spec/03-state.md#state-bindings)). It answers `{:ok, bound}`, each bound parameter's state source by parameter, or every fault at once at `[param]`: the literals' faults as `settings/2`'s, first, since the variables follow from them; then `:unknown_param` for a name neither has; `{:unknown_state, name}`; `{:not_bindable, param}` for a parameter not `bindable` or a qualified one of type `:term`; `:bindable_without_default` for a qualified one without a default; `{:state_type, name, state_type, param_type}`; and for a parameter with `values`, `{:state_values, name}` for a state without `values` or with one outside them. So the core's surface validation and every adopter judge a binding the same way.
+- **A change to a bound qualified parameter re-applies the component** as any bound parameter's does: its new value reaches a contained value through `bound/3` under its qualified name (02 §7), and `budget/3` and `reducer/3` read it in the settings.
+
+```test:parameters-qualified
+variables/2 answers a document's variables as qualified parameters, bindable with a default and a type other than term; no variables/1 answers none; a name not qualified or shadowing a parameter, a bad parameter, an answer of neither shape and a component with no document parameter are each a fault; settings/2 checks a qualified literal by its type and refuses an unknown one, and declarations never see one
+```
+
+```test:parameters-bind
+bind/3 answers each binding's state source; an unknown parameter or state, a parameter not bindable, a term variable, a variable without a default, a state of another type and a state outside the parameter's values are each a fault at the parameter, every one at once; literal faults come first
+```
 
 ```test:parameters-static
 declarations/2 calls declarations/1 with every bindable parameter at its default whatever the settings give, and a parameter with a bad declaration or name is a fault at its name
@@ -216,6 +238,16 @@ A component that draws rows declares, for each slot, a **row budget** as a funct
 - field keys are kept as given, and an order with no role key is `order/3`'s answer whatever `bindings` holds.
 
 Sources pool on the resolved order, so two cells whose roles bind one field share a request. `budget/3` doesn't see bindings: when a key drops, the budget still caps the rows, in the source's own order.
+
+**A slot may name its reducer** (#54, for [macaw_frame 05 §3.3](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-request-reducer)): what keeps its picture when its rows are reduced, a line's M4 at its pixel width, a scatter or a sum no reduction ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request), macaw_data#246). Through the optional **`reducer(slot, settings, size)`** callback, it answers the request's `reduce:`:
+- **`{name, count}`**, a registered reducer by name and its own count (`{"m4", width}` in pixel columns, `{"lttb", n}` in rows); **`:none`**, never reduced, the budget only a ceiling; or **`nil`**, the host's default reducer.
+- **`Macaw.Component.reducer(module, slot, settings, size)`** answers `{:ok, nil}` for a component without `reducer/3`, `{:ok, reducer}` for one of the three, a name a non-empty string and a count a positive integer, and `{:error, {:bad_reducer, answer}}` for anything else. Whether the name is a registered reducer is the host's to judge where its registry is, by finishing.
+- **The host puts it in the slot's request** as `reduce:`, beside the budget, so pooled readers with different reducers share one fetch, each reduced its own way. Like `budget/3`, it is called at runtime with the current values of bound parameters, at the mode's size; a slot of a component without it is reduced by the host's default.
+- **Gap:** like `budget/3` it is handed a size in CSS pixels and not the context's `ratio` (02 §2), so a reducer's pixel count is at resolution `1` until the contract hands it the ratio.
+
+```test:reducer-answers
+reducer/4 reaches reducer/3 for a slot and size, nil without it; {name, count}, :none and nil pass, and an empty name, a count that is no positive integer or another shape is a bad_reducer error; the kit reports a fixture's bad reducer per slot and size
+```
 
 ```test:order-answers
 a slot's order is reached through order/3, [] without order/2; an answer that is no order (a field twice, a bad direction, not a list, an improper list) is a bad_order error; the kit reports a fixture's bad order

@@ -103,6 +103,13 @@ defmodule Macaw.Component.Test.Answers do
   def order(_slot, %{"answer" => answer}), do: answer
 
   @impl true
+  def reducer(_slot, %{"answer" => answer}, _size), do: answer
+
+  # Without a document parameter, never asked: variables/2 answers :no_document.
+  @impl true
+  def variables(%{"answer" => answer}), do: answer
+
+  @impl true
   def render(:content, _assigns), do: {:safe, ""}
 end
 
@@ -148,4 +155,24 @@ end
 defmodule Macaw.Component.Test.OtherPackage do
   @moduledoc false
   def __members__, do: [Macaw.Component.Test.Clash]
+end
+
+defmodule Macaw.Component.Test.Documents do
+  @moduledoc false
+  # A document parameter whose variables/1 answers whatever the "answer" setting says, to
+  # reach every shape of a bad answer.
+  use Macaw.Component, name: "test.documents", kinds: [:content]
+
+  @impl true
+  def parameters,
+    do: %{
+      "design" => %{type: {:document, :design}, default: %{}},
+      "answer" => %{type: :term, default: {:ok, %{}}}
+    }
+
+  @impl true
+  def variables(%{"answer" => answer}), do: answer
+
+  @impl true
+  def render(:content, _assigns), do: {:safe, ""}
 end

@@ -205,7 +205,7 @@ defmodule Macaw.Component.Test.Broken do
             unnamed_svg positive_tabindex composite_two_stops literal_fill bad_cue
             duplicate_id unstable_id unprefixed_id blank_drawn bad_budget bad_order
             bad_action wire_everywhere undeclared_wire foreign_wire bad_wire blank_reduced
-            unstable_ratio undeclared_request foreign_instance bad_requests)
+            unstable_ratio undeclared_request foreign_instance bad_requests bad_reducer)
 
   def flaws, do: @flaws
 
@@ -228,7 +228,7 @@ defmodule Macaw.Component.Test.Broken do
   def declarations(%{"flaw" => "bad_action"}),
     do: {:ok, events: ["pick"], actions: [%{on: "pick", set: "flaw", value: {:event, :value}}]}
 
-  def declarations(%{"flaw" => flaw}) when flaw in ["bad_budget", "bad_order"],
+  def declarations(%{"flaw" => flaw}) when flaw in ["bad_budget", "bad_order", "bad_reducer"],
     do: {:ok, slots: %{"rows" => %{}}}
 
   def declarations(_settings), do: {:ok, []}
@@ -236,6 +236,10 @@ defmodule Macaw.Component.Test.Broken do
   @impl true
   def budget(_slot, %{"flaw" => "bad_budget"}, _size), do: 0
   def budget(_slot, _settings, _size), do: 10
+
+  @impl true
+  def reducer(_slot, %{"flaw" => "bad_reducer"}, {width, _height}), do: {"m4", width - width}
+  def reducer(_slot, _settings, _size), do: nil
 
   @impl true
   def order(_slot, %{"flaw" => "bad_order"}), do: [{"p50", :down}, {"p50", :asc}]
@@ -301,7 +305,7 @@ defmodule Macaw.Component.Test.Broken do
   defp extra("none", _ctx), do: ""
 
   defp extra(flaw, _ctx)
-       when flaw in ~w(impure reads_bindable no_nav unnamed_nav menu_role no_control no_container bad_budget bad_order blank_drawn top_h3),
+       when flaw in ~w(impure reads_bindable no_nav unnamed_nav menu_role no_control no_container bad_budget bad_order bad_reducer blank_drawn top_h3),
        do: ""
 
   defp extra("canvas", _ctx), do: "<canvas></canvas>"
@@ -765,4 +769,87 @@ defmodule Macaw.Component.Test.Broken.Callbacks do
 
   @impl true
   def render(:content, _assigns), do: {:safe, "<p>Callbacks</p>"}
+end
+
+defmodule Macaw.Component.Test.Honest.Design do
+  @moduledoc false
+  # A contained component whose settings are a document (spec/01 §1.1, §1.4): its
+  # design's variables are its qualified parameters "vars.<name>", and its slot's reducer
+  # follows the design's mark at the plot's width.
+  use Macaw.Component, name: "test.honest.design", kinds: [:content]
+  alias Macaw.Component.Test.Kit
+  alias Macaw.Data.Delivery
+
+  @impl true
+  def parameters,
+    do: %{
+      "design" => %{type: {:document, :design}, default: %{"mark" => "line", "vars" => %{}}},
+      "title" => %{type: :text, default: "Chart", bindable: true}
+    }
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, isolation: :contained, slots: %{"rows" => %{requires: %{}}}}
+
+  @impl true
+  def variables(%{"design" => %{"vars" => vars}}) when is_map(vars),
+    do: {:ok, Map.new(vars, fn {name, declaration} -> {"vars." <> name, declaration} end)}
+
+  def variables(_settings), do: {:error, [{["design", "vars"], {:type, :map}}]}
+
+  @impl true
+  def reducer("rows", %{"design" => %{"mark" => "line"}}, {width, _h}),
+    do: {"m4", max(ceil(width), 1)}
+
+  def reducer("rows", %{"design" => %{"mark" => "sum"}}, _size), do: :none
+  def reducer(_slot, _settings, _size), do: nil
+
+  @impl true
+  def init(settings, _context), do: %{title: settings["title"], vars: %{}, rows: 0}
+  @impl true
+  def delivery(value, _slot, delivery),
+    do: %{value | rows: delivery |> Delivery.rows() |> elem(1) |> length()}
+
+  @impl true
+  def size(value, _size), do: value
+  @impl true
+  def bound(value, "title", title), do: %{value | title: title}
+  def bound(value, name, new), do: %{value | vars: Map.put(value.vars, name, new)}
+
+  @impl true
+  def render(:content, assigns),
+    do:
+      Kit.drawn_or(
+        assigns,
+        "<p>#{assigns.value.title}: #{assigns.value.rows} rows, #{map_size(assigns.value.vars)} bound</p>"
+      )
+end
+
+defmodule Macaw.Component.Test.Broken.Design do
+  @moduledoc false
+  # A document component whose bound/3 is impure for a qualified parameter alone, so the
+  # kit's :contained check finds it only by binding the qualified parameters.
+  use Macaw.Component, name: "test.broken.design", kinds: [:content]
+
+  @impl true
+  def parameters, do: %{"design" => %{type: {:document, :design}, default: %{}}}
+
+  @impl true
+  def declarations(_settings), do: {:ok, isolation: :contained}
+
+  @impl true
+  def variables(%{"design" => design}),
+    do: {:ok, Map.new(design, fn {name, declaration} -> {"vars." <> name, declaration} end)}
+
+  @impl true
+  def init(_settings, _context), do: %{}
+  @impl true
+  def delivery(value, _slot, _delivery), do: value
+  @impl true
+  def size(value, _size), do: value
+  @impl true
+  def bound(value, "vars." <> _name, _new), do: Map.put(value, :seed, System.unique_integer())
+
+  @impl true
+  def render(:content, _assigns), do: {:safe, "<p>Design</p>"}
 end

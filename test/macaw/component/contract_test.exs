@@ -4,7 +4,8 @@ defmodule Macaw.Component.ContractTest do
   use ExUnit.Case, async: true
 
   alias Macaw.Component
-  alias Macaw.Component.Test.{Answers, BadParameters, Cards, Fixed, Ordered}
+  alias Macaw.Component.Test.{Answers, BadParameters, Cards, Documents, Fixed, Ordered}
+  alias Macaw.Component.Test.Honest.Design
   alias Macaw.Component.Slot
   alias Macaw.Data.Schema
   alias Macaw.Data.Source.Order
@@ -164,6 +165,181 @@ defmodule Macaw.Component.ContractTest do
       assert Component.budget(Answers, "s", %{"answer" => bad}, {1, 1}) ==
                {:error, {:bad_budget, bad}}
     end
+  end
+
+  @tag verifies: "reducer-answers"
+  test "reducer-answers: reducer/4 reaches reducer/3 for a slot and size, nil without it, and refuses a bad answer" do
+    line = %{"design" => %{"mark" => "line", "vars" => %{}}}
+    assert Component.reducer(Design, "rows", line, {500, 200}) == {:ok, {"m4", 500}}
+    assert Component.reducer(Design, "rows", line, {640.4, 200}) == {:ok, {"m4", 641}}
+    sum = %{"design" => %{"mark" => "sum", "vars" => %{}}}
+    assert Component.reducer(Design, "rows", sum, {500, 200}) == {:ok, :none}
+    bar = %{"design" => %{"mark" => "bar", "vars" => %{}}}
+    assert Component.reducer(Design, "rows", bar, {500, 200}) == {:ok, nil}
+    assert Component.reducer(Cards, "items", %{}, {400, 300}) == {:ok, nil}
+
+    for good <- [{"lttb", 3}, {"m4", 1}, :none, nil] do
+      assert Component.reducer(Answers, "s", %{"answer" => good}, {1, 1}) == {:ok, good}
+    end
+
+    for bad <- [{"", 3}, {"m4", 0}, {"m4", 2.5}, {:m4, 3}, {"m4", 3, 1}, "m4", :all, [{"m4", 3}]] do
+      assert Component.reducer(Answers, "s", %{"answer" => bad}, {1, 1}) ==
+               {:error, {:bad_reducer, bad}}
+    end
+  end
+
+  @tag verifies: "parameters-qualified"
+  test "parameters-qualified: variables/2 answers a document's variables as qualified parameters, and settings/2 checks their literals" do
+    vars = %{
+      "threshold" => %{type: :number, default: 90},
+      "unit" => %{type: :category, values: ["ms", "s"], default: "ms"},
+      "note" => %{type: :term, default: nil},
+      "floor" => %{type: :number}
+    }
+
+    settings = %{"design" => %{"mark" => "line", "vars" => vars}}
+
+    assert Component.variables(Design, settings) ==
+             {:ok,
+              %{
+                "vars.threshold" => %{type: :number, default: 90, bindable: true},
+                "vars.unit" => %{
+                  type: :category,
+                  values: ["ms", "s"],
+                  default: "ms",
+                  bindable: true
+                },
+                "vars.note" => %{type: :term, default: nil, bindable: false},
+                "vars.floor" => %{type: :number, bindable: false}
+              }}
+
+    # None without variables/1; settings/2 then refuses a qualified name as unknown.
+    assert Component.variables(Cards, %{}) == {:ok, %{}}
+
+    assert {:error, [{["vars.x"], :unknown_param}, {["zoom"], :unknown_param}]} =
+             Component.settings(Cards, %{"vars.x" => 1, "zoom" => 2})
+
+    # A literal is checked by its type and values, kept, and never filled in.
+    assert {:ok, checked} = Component.settings(Design, Map.put(settings, "vars.threshold", 75))
+    assert checked["vars.threshold"] == 75
+    refute Map.has_key?(checked, "vars.unit")
+
+    assert Component.settings(
+             Design,
+             Map.merge(settings, %{
+               "vars.threshold" => "high",
+               "vars.unit" => "h",
+               "vars.gone" => 1
+             })
+           ) ==
+             {:error,
+              [
+                {["vars.gone"], :unknown_param},
+                {["vars.threshold"], {:type, :number}},
+                {["vars.unit"], {:enum, ["ms", "s"]}}
+              ]}
+
+    # Declarations never see a qualified parameter, and variables/1 sees bindables at
+    # their defaults.
+    assert Component.declarations(Design, Map.put(settings, "vars.threshold", 75)) ==
+             Component.declarations(Design, settings)
+
+    # The component's faults pass through; an answer's faults are each at its name.
+    assert Component.variables(Design, %{"design" => %{"vars" => 1}}) ==
+             {:error, [{["design", "vars"], {:type, :map}}]}
+
+    asked = fn answer -> Component.variables(Documents, %{"answer" => answer}) end
+
+    assert asked.(
+             {:ok, %{"x" => %{type: :number}, ".y" => %{type: :number}, "a." => %{type: :text}}}
+           ) ==
+             {:error,
+              [{[".y"], :not_qualified}, {["a."], :not_qualified}, {["x"], :not_qualified}]}
+
+    assert asked.({:ok, %{"answer.x" => %{type: :nope}}}) ==
+             {:error,
+              [
+                {["answer.x", :type],
+                 {:enum, [:time, :number, :category, :text, :color, :point, :term]}}
+              ]}
+
+    assert asked.(:nope) == {:error, [{[], {:bad_variables, :nope}}]}
+    assert asked.({:ok, [1]}) == {:error, [{[], {:bad_variables, {:ok, [1]}}}]}
+
+    assert Component.variables(Answers, %{"answer" => {:ok, %{}}}) ==
+             {:error, [{[], :no_document}]}
+  end
+
+  @tag verifies: "parameters-bind"
+  test "parameters-bind: bind/3 checks each binding to a declared state source, every fault at once" do
+    vars = %{
+      "threshold" => %{type: :number, default: 90},
+      "unit" => %{type: :category, values: ["ms", "s"], default: "ms"},
+      "note" => %{type: :term, default: nil},
+      "floor" => %{type: :number}
+    }
+
+    design = %{"mark" => "line", "vars" => vars}
+
+    states = %{
+      "limit" => %{type: :number},
+      "label" => %{type: :text},
+      "units" => %{type: :category, values: ["ms"]},
+      "scale" => %{type: :category, values: ["ms", "h"]},
+      "any" => %{type: :category}
+    }
+
+    assert Component.bind(
+             Design,
+             %{
+               "design" => design,
+               "title" => {:state, "label"},
+               "vars.threshold" => {:state, "limit"},
+               "vars.unit" => {:state, "units"}
+             },
+             states
+           ) ==
+             {:ok, %{"title" => "label", "vars.threshold" => "limit", "vars.unit" => "units"}}
+
+    assert Component.bind(
+             Design,
+             %{
+               "design" => design,
+               "vars.threshold" => {:state, "label"},
+               "vars.note" => {:state, "label"},
+               "vars.floor" => {:state, "limit"},
+               "vars.unit" => {:state, "scale"},
+               "vars.gone" => {:state, "limit"},
+               "title" => {:state, "nowhere"}
+             },
+             Map.put(states, "label", %{type: :text})
+           ) ==
+             {:error,
+              [
+                {["title"], {:unknown_state, "nowhere"}},
+                {["vars.floor"], :bindable_without_default},
+                {["vars.gone"], :unknown_param},
+                {["vars.note"], {:not_bindable, "vars.note"}},
+                {["vars.note"], {:state_type, "label", :text, :term}},
+                {["vars.threshold"], {:state_type, "label", :text, :number}},
+                {["vars.unit"], {:state_values, "scale"}}
+              ]}
+
+    # A parameter not bindable; bound, its variables are the default document's.
+    assert Component.bind(Design, %{"design" => {:state, "label"}}, states) ==
+             {:error,
+              [
+                {["design"], {:not_bindable, "design"}},
+                {["design"], {:state_type, "label", :text, {:document, :design}}}
+              ]}
+
+    # A state with no values under a parameter with values.
+    assert Component.bind(Design, %{"design" => design, "vars.unit" => {:state, "any"}}, states) ==
+             {:error, [{["vars.unit"], {:state_values, "any"}}]}
+
+    # Literal faults first: the variables follow from them.
+    assert Component.bind(Design, %{"title" => 1, "vars.threshold" => {:state, "limit"}}, states) ==
+             {:error, [{["title"], {:type, :text}}]}
   end
 
   @tag verifies: "order-answers"

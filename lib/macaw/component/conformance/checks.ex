@@ -135,8 +135,8 @@ if Code.ensure_loaded?(LazyHTML) do
           {:ok, settings, declarations} <- [Render.setup(module, fixture)],
           slot <- Map.keys(declarations.slots),
           size <- @budget_sizes,
-          {:error, {:bad_budget, answer}} <- [Component.budget(module, slot, settings, size)],
-          do: {{fixture.name, nil, nil}, {:bad_budget, slot, size, answer}}
+          what <- slot_size_findings(module, slot, settings, size),
+          do: {{fixture.name, nil, nil}, what}
     end
 
     defp what(:order, module, opts) do
@@ -268,9 +268,41 @@ if Code.ensure_loaded?(LazyHTML) do
               not Component.Declarations.emits?(declarations, event),
               do: {where, {:undeclared_event, event}}
 
-        impure ++ bindable ++ events ++ wires(module, fixture, settings, declarations, opts)
+        impure ++
+          bindable ++
+          events ++
+          variables(module, fixture, where) ++
+          wires(module, fixture, settings, declarations, opts)
       else
         {step, {:error, faults}} -> [{where, {step, faults}}]
+      end
+    end
+
+    # A component's qualified parameters for the fixture's settings (spec/01 §1.1), the
+    # same for equal settings.
+    defp variables(module, fixture, where) do
+      case Component.variables(module, fixture.settings) do
+        {:ok, variables} ->
+          if Component.variables(module, fixture.settings) == {:ok, variables},
+            do: [],
+            else: [{where, :impure_variables}]
+
+        {:error, faults} ->
+          [{where, {:variables, faults}}]
+      end
+    end
+
+    # A slot's budget and reducer at a size (spec/01 §1.4), each one of its answers.
+    defp slot_size_findings(module, slot, settings, size) do
+      budget =
+        case Component.budget(module, slot, settings, size) do
+          {:ok, _rows} -> []
+          {:error, {:bad_budget, answer}} -> [{:bad_budget, slot, size, answer}]
+        end
+
+      case Component.reducer(module, slot, settings, size) do
+        {:ok, _reducer} -> budget
+        {:error, {:bad_reducer, answer}} -> budget ++ [{:bad_reducer, slot, size, answer}]
       end
     end
 
@@ -860,10 +892,18 @@ if Code.ensure_loaded?(LazyHTML) do
       {:ok, parameters} = Component.parameters(module)
       context = Render.context(opts, fixture)
 
+      # Qualified parameters bound too (spec/01 §1.1); faults are :declarations' finding.
+      variables =
+        case Component.variables(module, fixture.settings) do
+          {:ok, variables} -> variables
+          {:error, _faults} -> %{}
+        end
+
       run = fn ->
         value = Render.value(module, fixture, settings, context)
 
-        for {name, %{bindable: true, default: default}} <- Enum.sort(parameters),
+        for {name, %{bindable: true, default: default}} <-
+              Enum.sort(parameters) ++ Enum.sort(variables),
             reduce: value,
             do: (v -> Component.bound(module, v, name, default))
       end

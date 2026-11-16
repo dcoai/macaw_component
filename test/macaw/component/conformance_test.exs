@@ -315,7 +315,55 @@ defmodule Macaw.Component.ConformanceTest do
     assert Conformance.check(Honest.Glide, fixtures: fixtures, now: @now) == []
   end
 
+  @tag verifies: "kit-reducer-variables"
+  test "kit-reducer-variables: a bad reducer, faulting variables, bound qualified parameters, an honest document component" do
+    findings = broken("bad_reducer", :budget)
+    assert length(findings) == 3
+    assert {:bad_reducer, "rows", {320, 200}, {"m4", 0}} in whats(findings)
+
+    for finding <- findings,
+        do: assert(Conformance.format(finding) =~ ~r/\Abudget \(fixture 1\): \S/)
+
+    # Variables that fault are a declarations finding naming them.
+    faulting =
+      Conformance.check(:declarations, Macaw.Component.Test.Documents,
+        fixtures: [%{settings: %{"answer" => {:ok, %{"x" => %{type: :number}}}}}],
+        now: @now
+      )
+
+    assert whats(faulting) == [{:variables, [{["x"], :not_qualified}]}]
+
+    # A document component: its reducer, its variables bound at their defaults, every check.
+    vars = %{"threshold" => %{type: :number, default: 90}, "note" => %{type: :term}}
+    design = %{"mark" => "line", "vars" => vars}
+
+    fixtures = [
+      %{settings: %{"design" => design}, deliveries: %{"rows" => @sections}},
+      %{settings: %{"design" => %{design | "mark" => "sum"}, "vars.threshold" => 75}}
+    ]
+
+    assert Conformance.check(Honest.Design, fixtures: fixtures, now: @now) == []
+
+    # The qualified parameters are bound: an impure bound/3 for one alone is found, and
+    # a design without bindable variables binds none.
+    impure = %{"design" => %{"limit" => %{type: :number, default: 1}}}
+
+    assert Conformance.check(:contained, Broken.Design,
+             fixtures: [%{settings: impure}],
+             now: @now
+           ) ==
+             [contained: {{"fixture 1", nil, nil}, :impure_value}]
+
+    unbindable = %{"design" => %{"limit" => %{type: :number}}}
+
+    assert Conformance.check(:contained, Broken.Design,
+             fixtures: [%{settings: unbindable}],
+             now: @now
+           ) == []
+  end
+
   @tag verifies: "kit-context"
+
   test "kit-context: renders under ratio 2 and reduced motion, a carried value, and the hook's attributes" do
     reduce = {:motion, :reduce}
     ratio = {:ratio, 2}
