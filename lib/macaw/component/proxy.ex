@@ -1,12 +1,16 @@
 defmodule Macaw.Component.Proxy do
-  @moduledoc """
+  @moduledoc ~S"""
   Proxy routes (spec/01 §1.8): media a component needs from another origin, fetched by the
   host's one same-origin proxy, so a page holds same-origin URLs only.
 
       iex> route = %{name: "tiles", url: "https://tiles.example/{z}/{x}/{y}.png", types: ["image/png"]}
-      iex> Macaw.Component.Proxy.path("geo.map", route, %{"z" => "1", "x" => "0", "y" => "0"})
-      {:ok, "/macaw/proxy/geo.map/tiles?x=0&y=0&z=1"}
+      iex> {:ok, digest} = Macaw.Component.Proxy.digest(route)
+      iex> Macaw.Component.Proxy.path("geo.map", route, %{"z" => "1", "x" => "0", "y" => "0"}) ==
+      ...>   {:ok, "/macaw/proxy/geo.map/tiles/#{digest}?x=0&y=0&z=1"}
+      true
   """
+
+  alias Macaw.Layers.Document
 
   @keys [:name, :url, :types]
   @placeholder ~r/\{([a-z_][a-z0-9_]*)\}/
@@ -64,21 +68,39 @@ defmodule Macaw.Component.Proxy do
     do: @placeholder |> Regex.scan(url) |> Enum.map(&List.last/1) |> Enum.uniq()
 
   @doc """
+  A route's digest (spec/01 §1.8): the first 16 hex digits of
+  `Macaw.Layers.Document.digest/1` of `{url, types}`, so two routes of one name with
+  different templates or types have different digests. Types that are not data are
+  `{:error, faults}`, as `Document.digest/1` answers them.
+
+      iex> Macaw.Component.Proxy.digest(%{name: "t", url: "https://a.example/{z}", types: ["image/png"]})
+      ...> |> elem(1) |> String.length()
+      16
+  """
+  @spec digest(route()) :: {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def digest(%{url: url, types: types}) when is_binary(url) and is_list(types) do
+    with {:ok, hex} <- Document.digest({url, types}), do: {:ok, binary_part(hex, 0, 16)}
+  end
+
+  @doc """
   The same-origin path a render uses for a route of a component:
-  `/macaw/proxy/<component>/<route>?<values>`, the values query-encoded in name order.
-  Every placeholder needs a value: `{:error, {:placeholders, missing}}` otherwise.
+  `/macaw/proxy/<component>/<route>/<digest>?<values>`, the route's `digest/1`, the values
+  query-encoded in name order. Every placeholder needs a value:
+  `{:error, {:placeholders, missing}}` otherwise; a route whose types aren't data is
+  `{:error, {:bad_route, faults}}`.
   """
   @spec path(String.t(), route(), %{String.t() => String.t()}) ::
-          {:ok, String.t()} | {:error, {:placeholders, [String.t(), ...]}}
+          {:ok, String.t()}
+          | {:error, {:placeholders, [String.t(), ...]} | {:bad_route, [Macaw.Layers.Fault.t()]}}
   def path(component, %{name: name} = route, values)
       when is_binary(component) and is_map(values) do
-    case Enum.reject(placeholders(route), &Map.has_key?(values, &1)) do
-      [] ->
-        query = values |> Enum.sort() |> URI.encode_query()
-        {:ok, "/macaw/proxy/#{component}/#{name}?#{query}"}
-
-      missing ->
-        {:error, {:placeholders, missing}}
+    with [] <- Enum.reject(placeholders(route), &Map.has_key?(values, &1)),
+         {:ok, digest} <- digest(route) do
+      query = values |> Enum.sort() |> URI.encode_query()
+      {:ok, "/macaw/proxy/#{component}/#{name}/#{digest}?#{query}"}
+    else
+      [_ | _] = missing -> {:error, {:placeholders, missing}}
+      {:error, faults} -> {:error, {:bad_route, faults}}
     end
   end
 end

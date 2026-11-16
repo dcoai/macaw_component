@@ -4,7 +4,7 @@ defmodule Macaw.Component.Test.Cards do
   use Macaw.Component,
     name: "test.cards",
     kinds: [:navigation, :content],
-    hooks: %{"Cards" => "priv/static/cards.js"},
+    hooks: %{"Cards" => "test/support/hooks/cards.js"},
     assets: ["priv/static/cards.css"]
 
   @impl true
@@ -134,7 +134,7 @@ defmodule Macaw.Component.Test.Clash do
   use Macaw.Component,
     name: "test.cards",
     kinds: [:content],
-    hooks: %{"Cards" => "priv/static/other.js"}
+    hooks: %{"Cards" => "test/support/hooks/other.js"}
 
   @impl true
   def render(:content, _assigns), do: {:safe, ""}

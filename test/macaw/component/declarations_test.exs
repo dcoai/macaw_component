@@ -276,8 +276,30 @@ defmodule Macaw.Component.DeclarationsTest do
     assert Proxy.placeholders(route) == ["z", "x", "y"]
     assert Proxy.path("geo.map", route, %{"z" => "1"}) == {:error, {:placeholders, ["x", "y"]}}
 
-    assert {:ok, "/macaw/proxy/geo.map/tiles?" <> _} =
+    assert {:ok, "/macaw/proxy/geo.map/tiles/" <> _} =
              Proxy.path("geo.map", route, %{"x" => "1", "y" => "2", "z" => "3"})
+  end
+
+  @tag verifies: "assets-proxy-digest"
+  test "assets-proxy-digest: a route's path carries its digest, one per template and types" do
+    route = %{name: "tiles", url: "https://tiles.example/{z}/{x}/{y}.png", types: ["image/png"]}
+    values = %{"z" => "1", "x" => "0", "y" => "0"}
+
+    {:ok, full} = Macaw.Layers.Document.digest({route.url, route.types})
+    assert Proxy.digest(route) == {:ok, binary_part(full, 0, 16)}
+
+    assert Proxy.path("geo.map", route, values) ==
+             {:ok, "/macaw/proxy/geo.map/tiles/#{binary_part(full, 0, 16)}?x=0&y=0&z=1"}
+
+    # One name, another template or other types: another route, another path.
+    other = %{route | url: "https://other.example/{z}/{x}/{y}.png"}
+    webp = %{route | types: ["image/webp"]}
+    paths = for r <- [route, other, webp], do: elem(Proxy.path("geo.map", r, values), 1)
+    assert paths == Enum.uniq(paths)
+    assert Proxy.digest(route) == Proxy.digest(%{route | name: "renamed"})
+
+    assert {:error, {:bad_route, [_ | _]}} =
+             Proxy.path("geo.map", %{route | types: [self()]}, values)
   end
 
   @tag verifies: "isolation-access"

@@ -32,7 +32,7 @@ defmodule Macaw.Component.PackageTest do
   @tag verifies: "packages-hooks"
   test "hooks/1 collects the listed packages' hooks by name and refuses two of one name" do
     assert Package.hooks([Macaw.Component.Test.Package]) ==
-             {:ok, %{"Cards" => {Macaw.Component.Test.Package, "priv/static/cards.js"}}}
+             {:ok, %{"Cards" => {Macaw.Component.Test.Package, "test/support/hooks/cards.js"}}}
 
     assert Package.hooks([]) == {:ok, %{}}
 

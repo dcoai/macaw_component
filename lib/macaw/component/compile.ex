@@ -11,6 +11,13 @@ defmodule Macaw.Component.Compile do
   @hook_name ~r/\A[A-Z][A-Za-z0-9]*\z/
   @asset_extensions ~w(.css .svg .png .webp .woff2 .json)
 
+  # A hook file's default export (spec/01 §1.8): `export default {…}`, `export default
+  # Name` (an identifier, not a literal), or `export { Name as default }`.
+  @default_object ~r/(?:\A|[;}\s])export\s+default\s+\{/
+  @default_name ~r/(?:\A|[;}\s])export\s+default\s+(?!(?:function|class|async|null|true|false|undefined|this)\b)[A-Za-z_$][\w$]*\s*(?:;|\n|\z)/
+  @as_default ~r/(?:\A|[;}\s])export\s*\{[^}]*\bas\s+default\b[^}]*\}/
+  @comments ~r{/\*.*?\*/|//[^\n]*}s
+
   @doc false
   # The static declarations from `use`'s options, or the message naming the first fault.
   @spec options(keyword(), Macro.Env.t()) :: {:ok, map()} | {:error, String.t()}
@@ -24,6 +31,7 @@ defmodule Macaw.Component.Compile do
          {:ok, name} <- name(Keyword.get(opts, :name)),
          {:ok, kinds} <- kinds(Keyword.get(opts, :kinds)),
          {:ok, hooks} <- hooks(Keyword.get(opts, :hooks, %{})),
+         :ok <- hook_exports(hooks, caller),
          {:ok, assets} <- assets(Keyword.get(opts, :assets, [])) do
       {:ok, %{name: name, kinds: kinds, hooks: hooks, assets: assets}}
     end
@@ -94,6 +102,65 @@ defmodule Macaw.Component.Compile do
 
   defp hooks(hooks),
     do: {:error, "hooks: is a map of hook name to path, got #{inspect(hooks)}"}
+
+  @doc false
+  # Each declared hook file's path on disk, from the root of the package the component
+  # is compiled in: the nearest directory above its source holding a mix.exs, else the
+  # working directory (a module compiled from a string).
+  @spec hook_files(%{String.t() => String.t()}, Macro.Env.t()) :: [String.t()]
+  def hook_files(hooks, caller) do
+    root = root(caller.file)
+    for {_name, path} <- Enum.sort(hooks), do: Path.join(root, path)
+  end
+
+  defp root(file) do
+    file
+    |> Path.expand()
+    |> Path.dirname()
+    |> Stream.iterate(&Path.dirname/1)
+    |> Enum.reduce_while(nil, fn dir, _ ->
+      cond do
+        File.regular?(Path.join(dir, "mix.exs")) -> {:halt, dir}
+        Path.dirname(dir) == dir -> {:halt, File.cwd!()}
+        true -> {:cont, nil}
+      end
+    end)
+  end
+
+  # Every declared hook file is there and its default export is the hook object, so a
+  # host imports each hook one way: `import Cards from "/…/cards.js"`.
+  defp hook_exports(hooks, caller) do
+    hooks
+    |> Enum.sort()
+    |> Enum.zip(hook_files(hooks, caller))
+    |> Enum.find_value(:ok, fn {{name, path}, file} ->
+      case File.read(file) do
+        {:ok, source} ->
+          if default_export?(source),
+            do: nil,
+            else:
+              {:error,
+               "the hook #{name}'s file #{path} doesn't export the hook object as its " <>
+                 "default: end it with `export default {…}` or `export default #{name}` " <>
+                 "(spec/01 §1.8)"}
+
+        {:error, reason} ->
+          {:error,
+           "the hook #{name}'s file #{path} can't be read from the package " <>
+             "(#{file}: #{:file.format_error(reason)})"}
+      end
+    end)
+  end
+
+  @doc false
+  # Whether a hook file's source has a default export of the hook object.
+  @spec default_export?(String.t()) :: boolean()
+  def default_export?(source) do
+    code = Regex.replace(@comments, source, "")
+
+    Regex.match?(@default_object, code) or Regex.match?(@default_name, code) or
+      Regex.match?(@as_default, code)
+  end
 
   defp assets(assets) when is_list(assets) do
     case Enum.find(assets, &(path(&1, @asset_extensions) != :ok)) do

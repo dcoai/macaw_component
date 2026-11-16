@@ -99,10 +99,14 @@ defmodule Macaw.Component do
         {:error, message} -> raise ArgumentError, message
       end
 
+    files = Macaw.Component.Compile.hook_files(info.hooks, __CALLER__)
+
     quote do
       @behaviour Macaw.Component
       @before_compile Macaw.Component.Compile
       @__macaw_kinds__ unquote(info.kinds)
+
+      for file <- unquote(files), do: @external_resource(file)
 
       @doc false
       def __component__, do: unquote(Macro.escape(info))

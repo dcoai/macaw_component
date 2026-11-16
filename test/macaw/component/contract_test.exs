@@ -23,7 +23,7 @@ defmodule Macaw.Component.ContractTest do
     assert Cards.__component__() == %{
              name: "test.cards",
              kinds: [:navigation, :content],
-             hooks: %{"Cards" => "priv/static/cards.js"},
+             hooks: %{"Cards" => "test/support/hooks/cards.js"},
              assets: ["priv/static/cards.css"]
            }
 
@@ -100,9 +100,31 @@ defmodule Macaw.Component.ContractTest do
 
     assert [{_m, _}] =
              component(
-               ~s|name: "a", kinds: [:content], hooks: %{"Map2" => "priv/static/js/map.js"}, | <>
+               ~s|name: "a", kinds: [:content], hooks: %{"Map2" => "test/support/hooks/map.js"}, | <>
                  ~s|assets: ["priv/static/a.css", "priv/fonts/a.woff2"]|
              )
+  end
+
+  @tag verifies: "assets-hook-export"
+  test "assets-hook-export: each hook file's default export is the hook object, at compile time" do
+    for {file, message} <- [
+          {"test/support/hooks/function.js",
+           ~r/Cards's file .*function\.js doesn't export the hook object/},
+          {"test/support/hooks/named.js",
+           ~r/Cards's file .*named\.js doesn't export the hook object/},
+          {"test/support/hooks/missing.js", ~r/Cards's file .*missing\.js can't be read/}
+        ] do
+      assert_raise ArgumentError, message, fn ->
+        component(~s|name: "a", kinds: [:content], hooks: %{"Cards" => "#{file}"}|)
+      end
+    end
+
+    # An identifier, an object literal, or `export { Name as default }`.
+    hooks =
+      ~s|%{"Cards" => "test/support/hooks/cards.js", "Other" => "test/support/hooks/other.js", | <>
+        ~s|"Map2" => "test/support/hooks/map.js"}|
+
+    assert [{_m, _}] = component(~s|name: "a", kinds: [:content], hooks: | <> hooks)
   end
 
   @tag verifies: "behavior-dispatch"
