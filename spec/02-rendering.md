@@ -364,3 +364,29 @@ link/3 answers the builder's href for the event's terms in socketless, and nil i
 ```test:client-requests
 the module exports request, onAnswer, pixelRatio and reportSize; request pushes mw-request with the instance, name and payload and refuses an undeclared request; onAnswer takes mw:answer for its instance and name and answers the function that stops; reportSize dispatches macaw:size bubbling with the ratio and refuses a size that is no positive number; the names are Client's
 ```
+
+### 8.6 Observation's contract shape {#components-client-observation}
+
+**What a viewer did with a component is observed, never what data they saw** ([macaw_compose 10 §5](https://github.com/dcoai/macaw/blob/main/spec/10-web.md#web-observation)). This section is the contract's part of it (#54, for [macaw_frame 01 §9](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-contract-needs) and the keyboard's observations in [macaw_frame 11 §5.6](https://github.com/dcoai/macaw_frame/blob/main/spec/11-accessibility.md#a11y-hook)): what a component may declare it observes, and the names its observations carry. How a hook's report reaches the host's plan is §8.7's, and open.
+
+- **A component declares what it can observe** in `observes` (01 §1.6): a subset of `Macaw.Component.observations/0`, the closed vocabulary `view`, `dwell`, `hover_item`, `focus_item`, `activate`, `select`, `brush`, `copy` and `scroll_into_view`, in that order. `Declarations.new/2` takes each as its atom or its spelling and keeps the vocabulary's atom, in declared order, each once. Anything else is `{:unknown_observation, item}` at `[:observes, i]`, and an `observes` that is no list is `{:not_a_list, other}` at `[:observes]`.
+- **It is a configured declaration,** so it may follow settings, never data: the Frame declares `focus_item` with keyboard reach and `brush` when it brushes ([macaw_frame 01 §2.2](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-frame-declarations)). A page's observation plan, and the disclosure generated from it, are the union of its components' declarations, known when the page is validated (01 §1.2).
+- **An observation's event name is its spelling,** `Atom.to_string/1` of its atom: `"view"`, `"hover_item"`, `"scroll_into_view"`. That name is the one a hook reports and the one its recorded event carries ([macaw_data 01 §8](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event)). A reported name is read by matching the vocabulary's spellings, as `Declarations.new/2` reads one, and no atom is made from it.
+- **Observations are not events.** `observes` and `events` are separate lists. An observation is never declared in `events`, never travels on the event wire (§8.3) and never sets state through an action (01 §1.6). A component may emit an event named as an observation is (`"select"`, `"view"`) beside observing it, without a fault: the Frame's `view` observation is not its `"view"` event. An event changes what the page holds; an observation only reports.
+- **Declaring is permission, not emission.** Nothing is observed unless the host enables it for the placement, so a component used without a host plan reports nothing (01 §1.6).
+
+```test:client-observation-shape
+observes takes each of observations/0 by atom or spelling and keeps the vocabulary's atoms in declared order, each once; anything else is unknown_observation at its index, and an observes that is no list is a fault; each observation's event name is its atom's spelling; an event named as an observation builds beside observing it
+```
+
+### 8.7 Observation's transport {#components-client-observation-transport}
+
+<!-- surfex: deferred dco-tek/macaw/macaw#167: observation's transport is the web plans' -->
+
+**How an observation travels from a hook to the host's plan is open** until [macaw#167](https://gitlab.conet.yarina.org/dco-tek/macaw/macaw/-/issues/167) settles it; [macaw_live 00 §4](https://github.com/dcoai/macaw_live/blob/main/spec/00-overview.md#live-overview-settles) leaves it open too. **Until then no hook reports an observation,** and components still declare theirs (§8.6), so a host's disclosure is right from the start. This is the fallback [macaw_frame 01 §9](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-contract-needs) specifies.
+
+What the transport has to carry, from its consumers' drafts. None of it is the contract's yet, and none is built or tested here:
+- **The enabled observations, rendered.** A hook reports only what the host enabled for its placement. `macaw_frame` writes them as `data-mw-observes`, a JSON list of spellings ([macaw_frame 10 §7.3](https://github.com/dcoai/macaw_frame/blob/main/spec/10-rendering.md#rendering-hooks-tooltip)); with none, its hook reports nothing.
+- **The report.** `hover_item` and `focus_item` are reported on enter and leave, never on pointer motion, so raw movement never reaches the server. `macaw_frame` drafts the report as `{observation, phase, item, identity, token}`, `phase` `"enter"` or `"leave"`, and `item` and `identity` `null` for `view` and `dwell`.
+- **The recorded form.** The host turns a report into a recorded event naming the item and its identity, never a row's values, at the holder's now. A hook measures no time, so a dwell's length is the holder's.
+- **Its own path.** An observation never rides the event wire (§8.6). When macaw#167 settles the path, its `Macaw.Component.Client` names and the client module's export are specified here, with their test hints.

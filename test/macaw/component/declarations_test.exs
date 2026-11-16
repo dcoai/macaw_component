@@ -234,6 +234,43 @@ defmodule Macaw.Component.DeclarationsTest do
     assert {[:shortcuts, 3], {:not_a_map, :help}} in faults
   end
 
+  @tag verifies: "client-observation-shape"
+  test "observes takes each observation by atom or spelling; its event name is its spelling, beside an event of that name" do
+    vocabulary = Component.observations()
+    spellings = Enum.map(vocabulary, &Atom.to_string/1)
+
+    assert spellings == [
+             "view",
+             "dwell",
+             "hover_item",
+             "focus_item",
+             "activate",
+             "select",
+             "brush",
+             "copy",
+             "scroll_into_view"
+           ]
+
+    assert {:ok, %{observes: ^vocabulary}} = new(observes: vocabulary)
+    assert {:ok, %{observes: ^vocabulary}} = new(observes: spellings)
+
+    assert {:ok, %{observes: [:scroll_into_view, :hover_item, :view]}} =
+             new(observes: ["scroll_into_view", :hover_item, "hover_item", :view])
+
+    assert {:error, faults} = new(observes: [:view, "peek", :hover, 7])
+
+    assert faults == [
+             {[:observes, 1], {:unknown_observation, "peek"}},
+             {[:observes, 2], {:unknown_observation, :hover}},
+             {[:observes, 3], {:unknown_observation, 7}}
+           ]
+
+    assert {:error, [{[:observes], {:not_a_list, "view"}}]} = new(observes: "view")
+
+    assert {:ok, %{events: ["select", "view"], observes: [:select, :view]}} =
+             new(events: ["select", "view"], observes: [:select, "view"])
+  end
+
   @tag verifies: "reading-load"
   test "reading is one of three, glance by default; words only with read" do
     assert {:ok, %{reading: :glance}} = new([])
