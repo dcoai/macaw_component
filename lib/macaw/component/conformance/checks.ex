@@ -135,7 +135,8 @@ if Code.ensure_loaded?(LazyHTML) do
           {:ok, settings, declarations} <- [Render.setup(module, fixture)],
           slot <- Map.keys(declarations.slots),
           size <- @budget_sizes,
-          what <- slot_size_findings(module, slot, settings, size),
+          contexts = Enum.map([1, 2], &Render.context(opts, fixture, size: size, ratio: &1)),
+          what <- slot_size_findings(module, slot, settings, contexts),
           do: {{fixture.name, nil, nil}, what}
     end
 
@@ -292,18 +293,50 @@ if Code.ensure_loaded?(LazyHTML) do
       end
     end
 
-    # A slot's budget and reducer at a size (spec/01 §1.4), each one of its answers.
-    defp slot_size_findings(module, slot, settings, size) do
+    # A slot's budget and reducer at a size, in a context at ratio 1 and one at ratio 2
+    # (spec/01 §1.4): each one of its answers at both, and neither falling as the ratio
+    # rises.
+    defp slot_size_findings(module, slot, settings, [%Context{size: size} | _] = contexts) do
+      budgets = Enum.map(contexts, &Component.budget(module, slot, settings, &1))
+      reducers = Enum.map(contexts, &Component.reducer(module, slot, settings, &1))
+
+      bad =
+        for answer <- budgets ++ reducers,
+            what <- bad_answer(answer, slot, size),
+            do: what
+
+      bad ++ falls(budgets, reducers, slot, size)
+    end
+
+    defp bad_answer({:ok, _answer}, _slot, _size), do: []
+
+    defp bad_answer({:error, {:bad_budget, answer}}, slot, size),
+      do: [{:bad_budget, slot, size, answer}]
+
+    defp bad_answer({:error, {:bad_reducer, answer}}, slot, size),
+      do: [{:bad_reducer, slot, size, answer}]
+
+    # A budget that falls from ratio 1 to 2, `nil` (the host ceiling) the largest, and a
+    # count that falls under the same reducer's name.
+    defp falls(budgets, reducers, slot, size) do
       budget =
-        case Component.budget(module, slot, settings, size) do
-          {:ok, _rows} -> []
-          {:error, {:bad_budget, answer}} -> [{:bad_budget, slot, size, answer}]
+        case budgets do
+          [{:ok, one}, {:ok, two}] when is_integer(one) and (is_nil(two) or two >= one) -> []
+          [{:ok, nil}, {:ok, nil}] -> []
+          [{:ok, one}, {:ok, two}] -> [{:budget_falls, slot, size, {one, two}}]
+          _bad -> []
         end
 
-      case Component.reducer(module, slot, settings, size) do
-        {:ok, _reducer} -> budget
-        {:error, {:bad_reducer, answer}} -> budget ++ [{:bad_reducer, slot, size, answer}]
-      end
+      reducer =
+        case reducers do
+          [{:ok, {name, one} = at_1}, {:ok, {name, two} = at_2}] when two < one ->
+            [{:reducer_falls, slot, size, {at_1, at_2}}]
+
+          _other ->
+            []
+        end
+
+      budget ++ reducer
     end
 
     # Every event wire a live or socketless render carries (spec/02 §8.3): a JSON object of

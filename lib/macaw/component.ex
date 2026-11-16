@@ -78,6 +78,18 @@ defmodule Macaw.Component do
   @callback order(slot :: String.t(), settings :: map()) :: order()
   @callback reducer(slot :: String.t(), settings :: map(), size :: {number(), number()}) ::
               reducer()
+  @callback budget(
+              slot :: String.t(),
+              settings :: map(),
+              size :: {number(), number()},
+              Macaw.Component.Context.t()
+            ) :: pos_integer() | nil
+  @callback reducer(
+              slot :: String.t(),
+              settings :: map(),
+              size :: {number(), number()},
+              Macaw.Component.Context.t()
+            ) :: reducer()
   @callback variables(settings :: map()) ::
               {:ok, %{String.t() => Parameter.t()}} | {:error, [fault()]}
   @callback init(settings :: map(), Macaw.Component.Context.t()) :: value()
@@ -91,8 +103,10 @@ defmodule Macaw.Component do
   @callback request(value(), request()) :: {answer :: term(), value()}
 
   @optional_callbacks budget: 3,
+                      budget: 4,
                       order: 2,
                       reducer: 3,
+                      reducer: 4,
                       variables: 1,
                       init: 2,
                       delivery: 3,
@@ -265,47 +279,59 @@ defmodule Macaw.Component do
   end
 
   @doc """
-  A slot's row budget at a size: `{:ok, nil}` for a component without `budget/3`, else
-  `{:ok, rows}` for a positive integer or `nil`, and `{:error, {:bad_budget, answer}}`
-  otherwise (spec/01 §1.4).
+  A slot's row budget in the context the instance renders in, at the context's size
+  (spec/01 §1.4): the component's `budget/4` when it has one, handed the size and the
+  context, whose pixel ratio it reads, else its `budget/3`, handed the size alone, at
+  ratio 1. `{:ok, nil}` for a component without either, else `{:ok, rows}` for a positive
+  integer or `nil`, and `{:error, {:bad_budget, answer}}` otherwise.
   """
-  @spec budget(module(), String.t(), map(), {number(), number()}) ::
+  @spec budget(module(), String.t(), map(), Macaw.Component.Context.t()) ::
           {:ok, pos_integer() | nil} | {:error, {:bad_budget, term()}}
-  def budget(module, slot, settings, {_w, _h} = size) when is_binary(slot) do
-    if exported?(module, :budget, 3) do
-      case module.budget(slot, settings, size) do
-        rows when (is_integer(rows) and rows > 0) or is_nil(rows) -> {:ok, rows}
-        other -> {:error, {:bad_budget, other}}
-      end
-    else
-      {:ok, nil}
+  def budget(module, slot, settings, %Macaw.Component.Context{} = context) when is_binary(slot) do
+    case at_ratio(module, :budget, [slot, settings], context) do
+      :none -> {:ok, nil}
+      {:ok, rows} when (is_integer(rows) and rows > 0) or is_nil(rows) -> {:ok, rows}
+      {:ok, other} -> {:error, {:bad_budget, other}}
     end
   end
 
   @doc """
-  How a slot's rows may be reduced at a size (spec/01 §1.4), the `reduce:` a host puts in
-  the slot's request: `{:ok, nil}` for a component without `reducer/3`, else `{:ok, answer}`
-  for `{name, count}` (a non-empty name and a positive integer), `:none` or `nil`, and
+  How a slot's rows may be reduced in the context the instance renders in (spec/01 §1.4),
+  the `reduce:` a host puts in the slot's request: the component's `reducer/4` when it
+  has one, handed the context's size and the context, else its `reducer/3`, handed the size
+  alone, at ratio 1. `{:ok, nil}` for a component without either, else `{:ok, answer}` for
+  `{name, count}` (a non-empty name and a positive integer), `:none` or `nil`, and
   `{:error, {:bad_reducer, answer}}` otherwise. Whether the name is a registered reducer
   is the host's to judge, where its registry is.
   """
-  @spec reducer(module(), String.t(), map(), {number(), number()}) ::
+  @spec reducer(module(), String.t(), map(), Macaw.Component.Context.t()) ::
           {:ok, reducer()} | {:error, {:bad_reducer, term()}}
-  def reducer(module, slot, settings, {_w, _h} = size) when is_binary(slot) do
-    if exported?(module, :reducer, 3) do
-      case module.reducer(slot, settings, size) do
-        answer when answer in [nil, :none] ->
-          {:ok, answer}
+  def reducer(module, slot, settings, %Macaw.Component.Context{} = context)
+      when is_binary(slot) do
+    case at_ratio(module, :reducer, [slot, settings], context) do
+      :none ->
+        {:ok, nil}
 
-        {name, count} = answer
-        when is_binary(name) and name != "" and is_integer(count) and count > 0 ->
-          {:ok, answer}
+      {:ok, answer} when answer in [nil, :none] ->
+        {:ok, answer}
 
-        other ->
-          {:error, {:bad_reducer, other}}
-      end
-    else
-      {:ok, nil}
+      {:ok, {name, count} = answer}
+      when is_binary(name) and name != "" and is_integer(count) and count > 0 ->
+        {:ok, answer}
+
+      {:ok, other} ->
+        {:error, {:bad_reducer, other}}
+    end
+  end
+
+  # A slot callback in a context (spec/01 §1.4): its context-taking arity when the
+  # component defines it, handed the context's size and the context, else its size-only
+  # one, handed the size, so it reads ratio 1; `:none` for a component with neither.
+  defp at_ratio(module, name, args, %Macaw.Component.Context{size: size} = context) do
+    cond do
+      exported?(module, name, 4) -> {:ok, apply(module, name, args ++ [size, context])}
+      exported?(module, name, 3) -> {:ok, apply(module, name, args ++ [size])}
+      true -> :none
     end
   end
 

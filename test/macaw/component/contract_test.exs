@@ -4,13 +4,28 @@ defmodule Macaw.Component.ContractTest do
   use ExUnit.Case, async: true
 
   alias Macaw.Component
-  alias Macaw.Component.Test.{Answers, BadParameters, Cards, Documents, Fixed, Ordered}
+  alias Macaw.Component.Test.{Answers, BadParameters, Cards, Dense, Documents, Fixed, Ordered}
+  alias Macaw.Component.Context
   alias Macaw.Component.Test.Honest.Design
   alias Macaw.Component.Slot
   alias Macaw.Data.Schema
   alias Macaw.Data.Source.Order
 
   doctest Macaw.Component
+
+  # A context at a size and a pixel ratio, as a host hands budget/4 and reducer/4.
+  defp at(size, ratio \\ 1) do
+    {:ok, context} =
+      Context.new(
+        mode: :live,
+        instance: "c1",
+        size: size,
+        ratio: ratio,
+        now: ~U[2026-11-16 12:00:00Z]
+      )
+
+    context
+  end
 
   defp compile(source), do: Code.compile_string(source, "nofile")
 
@@ -157,33 +172,69 @@ defmodule Macaw.Component.ContractTest do
   @tag verifies: "budget-answers"
   test "budget/4 reaches budget/3, answers nil without it, and refuses a bad answer" do
     settings = %{"columns" => 2, "label" => "x", "bins" => 10}
-    assert Component.budget(Cards, "items", settings, {400, 300}) == {:ok, 20}
-    assert Component.budget(Cards, "other", settings, {400, 300}) == {:ok, nil}
-    assert Component.budget(Fixed, "items", %{}, {400, 300}) == {:ok, nil}
+    assert Component.budget(Cards, "items", settings, at({400, 300})) == {:ok, 20}
+    assert Component.budget(Cards, "other", settings, at({400, 300})) == {:ok, nil}
+    assert Component.budget(Fixed, "items", %{}, at({400, 300})) == {:ok, nil}
 
     for bad <- [0, -1, 2.5, "10", :all] do
-      assert Component.budget(Answers, "s", %{"answer" => bad}, {1, 1}) ==
+      assert Component.budget(Answers, "s", %{"answer" => bad}, at({1, 1})) ==
                {:error, {:bad_budget, bad}}
     end
+  end
+
+  @tag verifies: "budget-ratio"
+  test "budget-ratio: budget/4 and reducer/4 hand a context-taking arity the context, so a budget counting device pixels asks twice the points at ratio 2; size-only arities answer the same at every ratio" do
+    assert Component.budget(Dense, "points", %{}, at({400, 300})) == {:ok, 400}
+    assert Component.budget(Dense, "points", %{}, at({400, 300}, 2)) == {:ok, 800}
+    assert Component.budget(Dense, "points", %{}, at({400.5, 300}, 1.5)) == {:ok, 601}
+    assert Component.budget(Dense, "other", %{}, at({400, 300}, 2)) == {:ok, nil}
+    assert Component.reducer(Dense, "points", %{}, at({400, 300})) == {:ok, {"m4", 400}}
+    assert Component.reducer(Dense, "points", %{}, at({400, 300}, 2)) == {:ok, {"m4", 800}}
+
+    # Both arities: the context-taking one answers, and at ratio 1 as the size-only one.
+    line = %{"design" => %{"mark" => "line", "vars" => %{}}}
+    assert Component.reducer(Design, "rows", line, at({500, 200})) == {:ok, {"m4", 500}}
+    assert Component.reducer(Design, "rows", line, at({500, 200}, 2)) == {:ok, {"m4", 1000}}
+    assert Component.budget(Design, "rows", line, at({500, 200}, 2)) == {:ok, 1000}
+    sum = %{"design" => %{"mark" => "sum", "vars" => %{}}}
+    assert Component.reducer(Design, "rows", sum, at({500, 200}, 2)) == {:ok, :none}
+
+    # Size-only arities are read at ratio 1, whatever the context's ratio.
+    settings = %{"columns" => 2, "label" => "x", "bins" => 10}
+
+    for ratio <- [1, 2, 3.5] do
+      assert Component.budget(Cards, "items", settings, at({400, 300}, ratio)) == {:ok, 20}
+      assert Component.budget(Fixed, "items", %{}, at({400, 300}, ratio)) == {:ok, nil}
+      assert Component.reducer(Cards, "items", %{}, at({400, 300}, ratio)) == {:ok, nil}
+    end
+
+    # A context-taking arity's bad answer is refused as a size-only one's.
+    assert Component.budget(
+             Macaw.Component.Test.Broken,
+             "rows",
+             %{"flaw" => "bad_budget"},
+             at({1, 1}, 2)
+           ) ==
+             {:error, {:bad_budget, 0}}
   end
 
   @tag verifies: "reducer-answers"
   test "reducer-answers: reducer/4 reaches reducer/3 for a slot and size, nil without it, and refuses a bad answer" do
     line = %{"design" => %{"mark" => "line", "vars" => %{}}}
-    assert Component.reducer(Design, "rows", line, {500, 200}) == {:ok, {"m4", 500}}
-    assert Component.reducer(Design, "rows", line, {640.4, 200}) == {:ok, {"m4", 641}}
+    assert Component.reducer(Design, "rows", line, at({500, 200})) == {:ok, {"m4", 500}}
+    assert Component.reducer(Design, "rows", line, at({640.4, 200})) == {:ok, {"m4", 641}}
     sum = %{"design" => %{"mark" => "sum", "vars" => %{}}}
-    assert Component.reducer(Design, "rows", sum, {500, 200}) == {:ok, :none}
+    assert Component.reducer(Design, "rows", sum, at({500, 200})) == {:ok, :none}
     bar = %{"design" => %{"mark" => "bar", "vars" => %{}}}
-    assert Component.reducer(Design, "rows", bar, {500, 200}) == {:ok, nil}
-    assert Component.reducer(Cards, "items", %{}, {400, 300}) == {:ok, nil}
+    assert Component.reducer(Design, "rows", bar, at({500, 200})) == {:ok, nil}
+    assert Component.reducer(Cards, "items", %{}, at({400, 300})) == {:ok, nil}
 
     for good <- [{"lttb", 3}, {"m4", 1}, :none, nil] do
-      assert Component.reducer(Answers, "s", %{"answer" => good}, {1, 1}) == {:ok, good}
+      assert Component.reducer(Answers, "s", %{"answer" => good}, at({1, 1})) == {:ok, good}
     end
 
     for bad <- [{"", 3}, {"m4", 0}, {"m4", 2.5}, {:m4, 3}, {"m4", 3, 1}, "m4", :all, [{"m4", 3}]] do
-      assert Component.reducer(Answers, "s", %{"answer" => bad}, {1, 1}) ==
+      assert Component.reducer(Answers, "s", %{"answer" => bad}, at({1, 1})) ==
                {:error, {:bad_reducer, bad}}
     end
   end

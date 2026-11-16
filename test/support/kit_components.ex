@@ -205,7 +205,8 @@ defmodule Macaw.Component.Test.Broken do
             unnamed_svg positive_tabindex composite_two_stops literal_fill bad_cue
             duplicate_id unstable_id unprefixed_id blank_drawn bad_budget bad_order
             bad_action wire_everywhere undeclared_wire foreign_wire bad_wire blank_reduced
-            unstable_ratio undeclared_request foreign_instance bad_requests bad_reducer)
+            unstable_ratio undeclared_request foreign_instance bad_requests bad_reducer
+            falling_budget falling_reducer)
 
   def flaws, do: @flaws
 
@@ -228,8 +229,9 @@ defmodule Macaw.Component.Test.Broken do
   def declarations(%{"flaw" => "bad_action"}),
     do: {:ok, events: ["pick"], actions: [%{on: "pick", set: "flaw", value: {:event, :value}}]}
 
-  def declarations(%{"flaw" => flaw}) when flaw in ["bad_budget", "bad_order", "bad_reducer"],
-    do: {:ok, slots: %{"rows" => %{}}}
+  def declarations(%{"flaw" => flaw})
+      when flaw in ["bad_budget", "bad_order", "bad_reducer", "falling_budget", "falling_reducer"],
+      do: {:ok, slots: %{"rows" => %{}}}
 
   def declarations(_settings), do: {:ok, []}
 
@@ -240,6 +242,20 @@ defmodule Macaw.Component.Test.Broken do
   @impl true
   def reducer(_slot, %{"flaw" => "bad_reducer"}, {width, _height}), do: {"m4", width - width}
   def reducer(_slot, _settings, _size), do: nil
+
+  # The context-taking arities (spec/01 §1.4): a budget and a reducer's count that fall as
+  # the pixel ratio rises; every other flaw reads the size-only arities.
+  @impl true
+  def budget(_slot, %{"flaw" => "falling_budget"}, _size, context),
+    do: max(1, trunc(20 / context.ratio))
+
+  def budget(slot, settings, size, _context), do: budget(slot, settings, size)
+
+  @impl true
+  def reducer(_slot, %{"flaw" => "falling_reducer"}, {width, _height}, context),
+    do: {"m4", max(1, trunc(width / context.ratio))}
+
+  def reducer(slot, settings, size, _context), do: reducer(slot, settings, size)
 
   @impl true
   def order(_slot, %{"flaw" => "bad_order"}), do: [{"p50", :down}, {"p50", :asc}]
@@ -305,7 +321,7 @@ defmodule Macaw.Component.Test.Broken do
   defp extra("none", _ctx), do: ""
 
   defp extra(flaw, _ctx)
-       when flaw in ~w(impure reads_bindable no_nav unnamed_nav menu_role no_control no_container bad_budget bad_order bad_reducer blank_drawn top_h3),
+       when flaw in ~w(impure reads_bindable no_nav unnamed_nav menu_role no_control no_container bad_budget bad_order bad_reducer blank_drawn top_h3 falling_budget falling_reducer),
        do: ""
 
   defp extra("canvas", _ctx), do: "<canvas></canvas>"
@@ -803,6 +819,17 @@ defmodule Macaw.Component.Test.Honest.Design do
 
   def reducer("rows", %{"design" => %{"mark" => "sum"}}, _size), do: :none
   def reducer(_slot, _settings, _size), do: nil
+
+  # At the context's pixel ratio (spec/01 §1.4): a line keeps each device pixel column,
+  # and the rows budget is one row a device pixel across.
+  @impl true
+  def reducer("rows", %{"design" => %{"mark" => "line"}}, {width, _h}, context),
+    do: {"m4", max(ceil(width * context.ratio), 1)}
+
+  def reducer(slot, settings, size, _context), do: reducer(slot, settings, size)
+
+  @impl true
+  def budget("rows", _settings, {width, _h}, context), do: max(ceil(width * context.ratio), 1)
 
   @impl true
   def init(settings, _context), do: %{title: settings["title"], vars: %{}, rows: 0}

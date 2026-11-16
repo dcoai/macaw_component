@@ -51,6 +51,10 @@ end
             Macaw.Component.order()                                   # optional, §1.4
 @callback reducer(slot :: String.t(), settings :: map(), size :: {number(), number()}) ::
             {String.t(), pos_integer()} | :none | nil                 # optional, §1.4
+# optional beside them, reading the context's pixel ratio, §1.4:
+@callback budget(slot, settings, size, Macaw.Component.Context.t()) :: pos_integer() | nil
+@callback reducer(slot, settings, size, Macaw.Component.Context.t()) ::
+            {String.t(), pos_integer()} | :none | nil
 @callback variables(settings :: map()) ::
             {:ok, %{String.t() => Macaw.Data.Parameter.t()}} | {:error, [fault]}  # optional, §1.1
 # a :contained component's transitions, §7 of 02:
@@ -66,7 +70,7 @@ end
 @callback request(value, {name :: String.t(), payload :: term()}) :: {answer :: term(), value}
 ```
 
-- **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `order/2`, `reducer/3`, `variables/1` and the transitions are optional callbacks with no default.
+- **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `budget/4`, `order/2`, `reducer/3`, `reducer/4`, `variables/1` and the transitions are optional callbacks with no default.
 - **A `:contained` component may add** `init/3`, initialized again from the value it replaces; `tick_interval/1` and `tick/2`, a pair, stepping itself on the host's ticks; `clock/2`, the easing clock a host that ticks gives; and `request/2`, answering what its hook asks. Each is optional, so a component without them is contained as before. 02 §7.1–§7.4 specify them and their dispatch functions.
 - **`render/2`** answers any value of the `Phoenix.HTML.Safe` protocol: a HEEx render, `{:safe, iodata}`, or a string, escaped.
 
@@ -76,8 +80,8 @@ end
 - **`settings/2`**: given settings checked against the parameters by `Macaw.Data.Parameter.validate/2`, defaults filled in, and qualified parameters given as literals checked against `variables/2` (§1.1): `{:ok, settings}` or `{:error, faults}`.
 - **`variables/2`** and **`bind/3`**: a document parameter's qualified parameters, and a document's settings with their bindings to state checked (§1.1).
 - **`declarations/2`**: settings validated by `settings/2` first, then `declarations/1` called and its answer built by `Macaw.Component.Declarations.new/2` (§1.2): `{:ok, %Declarations{}}` or `{:error, faults}`. An answer of neither shape is `{:error, [{[], {:bad_declarations, answer}}]}`.
-- **`budget/4`**: `{:ok, nil}` for a component without `budget/3`; otherwise `{:ok, rows}` for a positive integer or `nil`, and `{:error, {:bad_budget, answer}}` for anything else.
-- **`reducer/4`**: `{:ok, nil}` for a component without `reducer/3`; otherwise `{:ok, reducer}` for `{name, count}`, `:none` or `nil`, and `{:error, {:bad_reducer, answer}}` for anything else (§1.4).
+- **`budget/4`**, given the slot, the settings and the context (§1.4): `{:ok, nil}` for a component without `budget/4` or `budget/3`; otherwise `{:ok, rows}` for a positive integer or `nil`, and `{:error, {:bad_budget, answer}}` for anything else.
+- **`reducer/4`**, given the same: `{:ok, nil}` for a component without `reducer/4` or `reducer/3`; otherwise `{:ok, reducer}` for `{name, count}`, `:none` or `nil`, and `{:error, {:bad_reducer, answer}}` for anything else (§1.4).
 - **`order/3`**: `{:ok, []}` for a component without `order/2`; otherwise `{:ok, order}` for an order whose field keys are of `Macaw.Data.Source.Order`'s shape and whose role keys pass the slot's declarations, and `{:error, {:bad_order, answer}}` for anything else (§1.4).
 - **`resolve_order/4`**: the same order in fields for a slot's resolved bindings, the one a request takes: `{:ok, order}` or `{:error, {:bad_order, answer}}` (§1.4).
 
@@ -121,7 +125,7 @@ A parameter's value in a document is a literal, or, when the parameter is `binda
 - **`Macaw.Component.variables(module, settings)`** validates the settings by `settings/2`, then calls `variables/1` with every bindable parameter at its default and no qualified parameter, as `declarations/2` calls `declarations/1`, so the variables follow from the document alone. It answers `{:ok, %{}}` for a component without `variables/1`, `{:ok, parameters}` with each `bindable` set by the rule above, the component's own faults as given, `{[], :no_document}` for a component with `variables/1` and no `{:document, type}` parameter, and `{[], {:bad_variables, answer}}` for an answer of neither shape.
 - **A literal:** `settings/2` takes a qualified name given in the settings (a use site's value of a variable) and checks it against its parameter, its type and values, by `Parameter.validate/2`; a qualified name `variables/2` doesn't answer is `:unknown_param`. One not given is not filled in: the document's own value holds. Declarations never read one: `declarations/2` hands `declarations/1` the settings without them.
 - **A binding to a declared state source:** **`Macaw.Component.bind(module, settings, states)`** checks a cell's settings as a document writes them, each value a literal or `{:state, name}`, against the parameters and the qualified parameters, and each binding against `states`, the declared state sources, each `%{type: type}` and an optional `values` list ([macaw_compose 03 §1.4](https://github.com/dcoai/macaw/blob/main/spec/03-state.md#state-bindings)). It answers `{:ok, bound}`, each bound parameter's state source by parameter, or every fault at once at `[param]`: the literals' faults as `settings/2`'s, first, since the variables follow from them; then `:unknown_param` for a name neither has; `{:unknown_state, name}`; `{:not_bindable, param}` for a parameter not `bindable` or a qualified one of type `:term`; `:bindable_without_default` for a qualified one without a default; `{:state_type, name, state_type, param_type}`; and for a parameter with `values`, `{:state_values, name}` for a state without `values` or with one outside them. So the core's surface validation and every adopter judge a binding the same way.
-- **A change to a bound qualified parameter re-applies the component** as any bound parameter's does: its new value reaches a contained value through `bound/3` under its qualified name (02 §7), and `budget/3` and `reducer/3` read it in the settings.
+- **A change to a bound qualified parameter re-applies the component** as any bound parameter's does: its new value reaches a contained value through `bound/3` under its qualified name (02 §7), and the budget and the reducer read it in the settings.
 
 ```test:parameters-qualified
 variables/2 answers a document's variables as qualified parameters, bindable with a default and a type other than term; no variables/1 answers none; a name not qualified or shadowing a parameter, a bad parameter, an answer of neither shape and a component with no document parameter are each a fault; settings/2 checks a qualified literal by its type and refuses an unknown one, and declarations never see one
@@ -213,12 +217,17 @@ resolve/3 maps each bound role to its field as a string, a many role to its list
 
 ### 1.4 Budget per slot {#components-budget}
 
-A component that draws rows declares, for each slot, a **row budget** as a function of its settings and its measured size: `budget(slot, settings, size) → rows`, through the optional `budget/3` callback (§1). visualize's derivation (plot width by mark type, with a design override, its D-226, D-227 and D-230) is one implementation. It is called at runtime, so it may read bindable parameters' current values.
+A component that draws rows declares, for each slot, a **row budget** as a function of its settings and its measured size: `budget(slot, settings, size) → rows`, through the optional `budget/3` callback (§1), or `budget/4`, which reads the context's pixel ratio beside it (below). visualize's derivation (plot width by mark type, with a design override, its D-226, D-227 and D-230) is one implementation. It is called at runtime, so it may read bindable parameters' current values.
 
-- **A component without `budget/3`,** and a slot it answers `nil` for, reads at the host ceiling.
+- **A component without a budget callback,** and a slot it answers `nil` for, reads at the host ceiling.
 - **The host ceiling clamps every slot.** A slot whose budget exceeds the ceiling reads at the ceiling, reported as `reduced_by: :runtime` ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-delivery)), and draws those rows. A component is never handed nothing because it asked for too much.
 - **Sources are pooled at the largest budget** among their readers, and each reader is reduced to its own, reporting how (`reduced_by`). Clamping and pooling are the host's ([macaw_data 01 §6](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-budgets)); the budget is the component's.
 - **The budget holds in every mode** (macaw_compose#29), evaluated at that mode's size, never the viewer's window (02 §5).
+- **The budget reads the display's pixel ratio** (#60, for [macaw_frame 05 §2](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-budgets)): a component that counts device pixels asks for as many rows as the pixels it draws, so a Frame on a 2× display asks twice the points of a 1× one at the same CSS size.
+  - **`Macaw.Component.budget(module, slot, settings, context)`** takes the context the host renders the instance in (02 §2), and evaluates the budget at its `size`, the mode's size.
+  - **`budget(slot, settings, size, context)`**, an optional callback, is called when the component defines it, handed the context's `size` and the context, whose `ratio` it reads (`size` times `ratio` is the extent in device pixels).
+  - **`budget(slot, settings, size)`** is called otherwise, handed the context's `size` alone, so it counts CSS pixels, read at ratio `1`. A component that has it is unchanged; one that defines both is asked the context-taking one alone.
+  - The answer is judged the same whichever arity gave it. The kit asks each slot at ratio `2` as well, and a budget that falls as the ratio rises is a finding (04 §2).
 
 - **A slot may ask for a row order,** through the optional `order(slot, settings)` callback: `[{field, :asc | :desc}, …]`, each field once, the first key deciding first ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)), from its settings (a table's sort column). `Macaw.Component.order/3` asks it, `[]` without the callback, a malformed answer a `bad_order` error. The host puts the order, resolved as below, in the slot's request, so a delivery capped at the budget holds **the first rows in that order**, not a sorted sample, and pools only slots that ask for the same order. The kit checks every fixture's slots' orders.
 
@@ -237,13 +246,13 @@ A component that draws rows declares, for each slot, a **row budget** as a funct
 - a key on a field an earlier key already names is dropped, by either spelling. Two roles may bind one field (§1.3), and the later key could never decide anything, so a binding that passes is never refused for it;
 - field keys are kept as given, and an order with no role key is `order/3`'s answer whatever `bindings` holds.
 
-Sources pool on the resolved order, so two cells whose roles bind one field share a request. `budget/3` doesn't see bindings: when a key drops, the budget still caps the rows, in the source's own order.
+Sources pool on the resolved order, so two cells whose roles bind one field share a request. The budget doesn't see bindings: when a key drops, the budget still caps the rows, in the source's own order.
 
 **A slot may name its reducer** (#54, for [macaw_frame 05 §3.3](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-request-reducer)): what keeps its picture when its rows are reduced, a line's M4 at its pixel width, a scatter or a sum no reduction ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request), macaw_data#246). Through the optional **`reducer(slot, settings, size)`** callback, it answers the request's `reduce:`:
 - **`{name, count}`**, a registered reducer by name and its own count (`{"m4", width}` in pixel columns, `{"lttb", n}` in rows); **`:none`**, never reduced, the budget only a ceiling; or **`nil`**, the host's default reducer.
-- **`Macaw.Component.reducer(module, slot, settings, size)`** answers `{:ok, nil}` for a component without `reducer/3`, `{:ok, reducer}` for one of the three, a name a non-empty string and a count a positive integer, and `{:error, {:bad_reducer, answer}}` for anything else. Whether the name is a registered reducer is the host's to judge where its registry is, by finishing.
-- **The host puts it in the slot's request** as `reduce:`, beside the budget, so pooled readers with different reducers share one fetch, each reduced its own way. Like `budget/3`, it is called at runtime with the current values of bound parameters, at the mode's size; a slot of a component without it is reduced by the host's default.
-- **Gap:** like `budget/3` it is handed a size in CSS pixels and not the context's `ratio` (02 §2), so a reducer's pixel count is at resolution `1` until the contract hands it the ratio.
+- **`Macaw.Component.reducer(module, slot, settings, context)`** answers `{:ok, nil}` for a component without `reducer/4` or `reducer/3`, `{:ok, reducer}` for one of the three, a name a non-empty string and a count a positive integer, and `{:error, {:bad_reducer, answer}}` for anything else. Whether the name is a registered reducer is the host's to judge where its registry is, by finishing.
+- **It reads the pixel ratio as the budget does** (#60): the optional **`reducer(slot, settings, size, context)`** is called when the component defines it, so an M4 count is in device pixel columns (`{"m4", ceil(width * ratio)}`), and `reducer/3` otherwise, at ratio `1`. A component that defines both is asked the context-taking one alone. The kit finds a count that falls as the ratio rises, under the same reducer's name (04 §2).
+- **The host puts it in the slot's request** as `reduce:`, beside the budget, so pooled readers with different reducers share one fetch, each reduced its own way. Like the budget, it is called at runtime with the current values of bound parameters, at the mode's size, in the instance's context; a slot of a component without it is reduced by the host's default.
 
 ```test:reducer-answers
 reducer/4 reaches reducer/3 for a slot and size, nil without it; {name, count}, :none and nil pass, and an empty name, a count that is no positive integer or another shape is a bad_reducer error; the kit reports a fixture's bad reducer per slot and size
@@ -259,6 +268,10 @@ order/3 answers a role key and a field key as given; an undeclared role, an unde
 
 ```test:order-resolve
 resolve_order/4 answers a role key's bound field in place, beside a field key; an unbound window role reads the window field through Slot.resolve/3; an unbound optional role drops its key; a required role absent, or a list for a role, is a bad_order error; a later key on a field already named is dropped by either spelling; a field-keyed order is unchanged; order/3's refusals pass through; what it answers passes Order.shape/1 and Order.faults/2
+```
+
+```test:budget-ratio
+budget/4 and reducer/4 hand a component's context-taking budget and reducer the context's size and the context, before a size-only arity, so a budget counting device pixels asks twice the points at ratio 2; a component with only the size-only arities answers the same at every ratio; a bad answer of either arity is refused
 ```
 
 ```test:budget-answers

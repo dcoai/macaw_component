@@ -315,6 +315,32 @@ defmodule Macaw.Component.ConformanceTest do
     assert Conformance.check(Honest.Glide, fixtures: fixtures, now: @now) == []
   end
 
+  @tag verifies: "kit-budget-ratio"
+  test "kit-budget-ratio: a budget or reducer count that falls from ratio 1 to 2 is a budget finding naming the slot, size and both answers; ones that follow the ratio, or read only the size, pass" do
+    findings = broken("falling_budget", :budget)
+    assert length(findings) == 3
+
+    for size <- [{320, 200}, {640, 400}, {1280, 800}],
+        do: assert({:budget_falls, "rows", size, {20, 10}} in whats(findings))
+
+    findings = broken("falling_reducer", :budget)
+    assert length(findings) == 3
+    assert {:reducer_falls, "rows", {640, 400}, {{"m4", 640}, {"m4", 320}}} in whats(findings)
+
+    for finding <- broken("falling_budget", :budget) ++ findings,
+        do: assert(Conformance.format(finding) =~ ~r/\Abudget \(fixture 1\): \S.*ratio 2/)
+
+    # Following the ratio passes: a budget and an M4 count doubling at ratio 2, and
+    # size-only arities, which answer the same at every ratio.
+    assert broken("none", :budget) == []
+    assert broken("bad_order", :budget) == []
+    assert Conformance.check(:budget, Macaw.Component.Test.Dense, now: @now) == []
+
+    line = [fixtures: [%{settings: %{"design" => %{"mark" => "line", "vars" => %{}}}}], now: @now]
+    assert Conformance.check(:budget, Honest.Design, line) == []
+    assert Conformance.check(:budget, Honest.Prose, @prose) == []
+  end
+
   @tag verifies: "kit-reducer-variables"
   test "kit-reducer-variables: a bad reducer, faulting variables, bound qualified parameters, an honest document component" do
     findings = broken("bad_reducer", :budget)

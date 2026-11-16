@@ -199,6 +199,14 @@ if Code.ensure_loaded?(LazyHTML) do
       do:
         "order for #{inspect(slot)} can't be resolved by the fixture's bindings: #{inspect(answer)}"
 
+    defp words({:budget_falls, slot, size, {one, two}}),
+      do:
+        "budget for #{inspect(slot)} at #{inspect(size)} fell from #{inspect(one)} at ratio 1 to #{inspect(two)} at ratio 2"
+
+    defp words({:reducer_falls, slot, size, {one, two}}),
+      do:
+        "reducer for #{inspect(slot)} at #{inspect(size)} fell from #{inspect(one)} at ratio 1 to #{inspect(two)} at ratio 2"
+
     defp words({:bad_budget, slot, size, answer}),
       do: "budget for #{inspect(slot)} at #{inspect(size)} answered #{inspect(answer)}"
 

@@ -176,3 +176,24 @@ defmodule Macaw.Component.Test.Documents do
   @impl true
   def render(:content, _assigns), do: {:safe, ""}
 end
+
+defmodule Macaw.Component.Test.Dense do
+  @moduledoc false
+  # A pure component that counts device pixels (spec/01 §1.4): only the context-taking
+  # budget/4 and reducer/4, one point and one M4 column a device pixel across.
+  use Macaw.Component, name: "test.dense", kinds: [:content]
+
+  @impl true
+  def declarations(_settings), do: {:ok, slots: %{"points" => %{}}}
+
+  @impl true
+  def budget("points", _settings, {w, _h}, context), do: max(1, ceil(w * context.ratio))
+  def budget(_slot, _settings, _size, _context), do: nil
+
+  @impl true
+  def reducer("points", _settings, {w, _h}, context), do: {"m4", max(1, ceil(w * context.ratio))}
+  def reducer(_slot, _settings, _size, _context), do: nil
+
+  @impl true
+  def render(:content, _assigns), do: {:safe, "<p>Points</p>"}
+end
