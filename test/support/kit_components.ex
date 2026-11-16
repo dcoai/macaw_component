@@ -591,3 +591,157 @@ defmodule Macaw.Component.Test.Honest.Units do
 
   def render(:content, assigns), do: Kit.drawn_or(assigns, "")
 end
+
+defmodule Macaw.Component.Test.Honest.Glide do
+  @moduledoc false
+  # A contained component with every optional callback (spec/02 §7.1–§7.4): it eases the
+  # count of rows it shows to each delivery's count on the easing clock, carries its count
+  # across a re-initialization, and answers its hook's "arm" and "key" requests.
+  use Macaw.Component, name: "test.honest.glide", kinds: [:content]
+  alias Macaw.Component.Test.Kit
+  alias Macaw.Data.Delivery
+
+  @duration 100
+
+  def duration, do: @duration
+
+  @impl true
+  def declarations(_settings),
+    do:
+      {:ok, isolation: :contained, requests: ["arm", "key"], slots: %{"rows" => %{requires: %{}}}}
+
+  @impl true
+  def init(_settings, context),
+    do: %{
+      glide: true,
+      shown: 0,
+      target: 0,
+      from: 0,
+      started: nil,
+      ms: nil,
+      armed: false,
+      size: context.size
+    }
+
+  @impl true
+  def init(settings, context, %{glide: true} = from),
+    do: %{init(settings, context) | shown: from.shown, target: from.target}
+
+  def init(settings, context, _other), do: init(settings, context)
+
+  @impl true
+  def delivery(value, _slot, delivery) do
+    count = delivery |> Delivery.rows() |> elem(1) |> length()
+
+    case value.ms do
+      nil -> %{value | target: count, shown: count, started: nil}
+      ms -> %{value | target: count, from: value.shown, started: ms}
+    end
+  end
+
+  @impl true
+  def size(value, size), do: %{value | size: size}
+  @impl true
+  def bound(value, _name, _new), do: value
+
+  @impl true
+  def clock(value, ms), do: %{value | ms: ms}
+
+  @impl true
+  def tick_interval(%{started: nil}), do: nil
+  def tick_interval(_value), do: 16
+
+  @impl true
+  def tick(%{started: nil} = value, ms), do: %{value | ms: ms}
+
+  def tick(%{started: started} = value, ms) when ms - started >= @duration,
+    do: %{value | shown: value.target, started: nil, ms: ms}
+
+  def tick(value, ms) do
+    shown = value.from + div((value.target - value.from) * (ms - value.started), @duration)
+    %{value | shown: shown, ms: ms}
+  end
+
+  @impl true
+  def request(value, {"arm", _payload}), do: {:armed, %{value | armed: true}}
+  def request(value, {"key", payload}), do: {%{at: payload, shown: value.shown}, value}
+  def request(value, {name, _payload}), do: {{:unknown, name}, value}
+
+  @impl true
+  def render(:content, assigns),
+    do:
+      Kit.drawn_or(
+        assigns,
+        "<p>Showing #{assigns.value.shown} of #{assigns.value.target} rows</p>"
+      )
+end
+
+defmodule Macaw.Component.Test.Broken.Ticks do
+  @moduledoc false
+  # tick/2 and clock/2 without tick_interval/1: never ticked, its ease never moves on.
+  use Macaw.Component, name: "test.broken.ticks", kinds: [:content]
+
+  @impl true
+  def declarations(_settings), do: {:ok, isolation: :contained}
+
+  @impl true
+  def init(_settings, _context), do: %{steps: 0}
+  @impl true
+  def delivery(value, _slot, _delivery), do: value
+  @impl true
+  def size(value, _size), do: value
+  @impl true
+  def bound(value, _name, _new), do: value
+  @impl true
+  def tick(value, _ms), do: %{value | steps: value.steps + 1}
+  @impl true
+  def clock(value, _ms), do: value
+
+  @impl true
+  def render(:content, _assigns), do: {:safe, "<p>Ticks</p>"}
+end
+
+defmodule Macaw.Component.Test.Broken.Callbacks do
+  @moduledoc false
+  # Every optional callback, each broken as its "flaw" setting says: "interval" answers a
+  # zero interval, "tick" an impure tick, "init" an impure re-initialization; its "arm"
+  # request answers no pair and its "key" request answers impurely.
+  use Macaw.Component, name: "test.broken.callbacks", kinds: [:content]
+
+  @impl true
+  def parameters,
+    do: %{"flaw" => %{type: :category, values: ["interval", "tick", "init"], default: "tick"}}
+
+  @impl true
+  def declarations(_settings), do: {:ok, isolation: :contained, requests: ["arm", "key"]}
+
+  @impl true
+  def init(settings, _context), do: %{flaw: settings["flaw"]}
+  @impl true
+  def init(%{"flaw" => "init"} = settings, context, _from),
+    do: Map.put(init(settings, context), :seed, System.unique_integer())
+
+  def init(settings, context, _from), do: init(settings, context)
+
+  @impl true
+  def delivery(value, _slot, _delivery), do: value
+  @impl true
+  def size(value, _size), do: value
+  @impl true
+  def bound(value, _name, _new), do: value
+
+  @impl true
+  def tick_interval(%{flaw: "interval"}), do: 0
+  def tick_interval(_value), do: 16
+
+  @impl true
+  def tick(%{flaw: "tick"} = value, _ms), do: Map.put(value, :seed, System.unique_integer())
+  def tick(value, _ms), do: value
+
+  @impl true
+  def request(_value, {"arm", _payload}), do: :armed
+  def request(value, {"key", _payload}), do: {System.unique_integer(), value}
+
+  @impl true
+  def render(:content, _assigns), do: {:safe, "<p>Callbacks</p>"}
+end

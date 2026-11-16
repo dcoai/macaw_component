@@ -54,9 +54,16 @@ end
 @callback delivery(value, slot :: String.t(), Macaw.Data.Delivery.t()) :: value
 @callback size(value, {number(), number()}) :: value
 @callback bound(value, name :: String.t(), new :: term()) :: value
+# optional beside them, 02 §7.1–§7.4:
+@callback init(settings :: map(), Macaw.Component.Context.t(), from :: value) :: value
+@callback tick_interval(value) :: pos_integer() | nil
+@callback tick(value, ms :: integer()) :: value
+@callback clock(value, ms :: integer()) :: value
+@callback request(value, {name :: String.t(), payload :: term()}) :: {answer :: term(), value}
 ```
 
 - **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `order/2` and the transitions are optional callbacks with no default.
+- **A `:contained` component may add** `init/3`, initialized again from the value it replaces; `tick_interval/1` and `tick/2`, a pair, stepping itself on the host's ticks; `clock/2`, the easing clock a host that ticks gives; and `request/2`, answering what its hook asks. Each is optional, so a component without them is contained as before. 02 §7.1–§7.4 specify them and their dispatch functions.
 - **`render/2`** answers any value of the `Phoenix.HTML.Safe` protocol: a HEEx render, `{:safe, iodata}`, or a string, escaped.
 
 **The dispatch functions** in `Macaw.Component` are how a host reaches a component. Each answers a value and never raises for a component's bad answer:
@@ -118,6 +125,7 @@ declarations/2 calls declarations/1 with every bindable parameter at its default
 | **`events`** | the names of the events it emits (§1.6) | `[]` | accurate view paths; cell actions |
 | **`actions`** | its default actions: each sets one of its bindable parameters from a field of one of its events (§1.6) | `[]` | interaction that works with no wiring in the document |
 | **`announces`** | the names of the announcements it may request (§1.6) | `[]` | one coordinated announcer |
+| **`requests`** | the names of the requests its hook may ask its contained value (§1.9, 02 §7.3) | `[]` | keyboard reach and armed arrays answered on the server |
 | **`observes`** | what it can observe, a subset of the closed vocabulary (§1.6) | `[]` | disclosure that matches (dcotek_web.md C3, C12) |
 | **`shortcuts`** | the page shortcuts it offers (§1.6) | `[]` | page-wide keys under the viewer's control (WCAG 2.1.4) |
 | **`reading`** | its reading load (§1.7) | `:glance` | reading vs skimming vs glancing (dcotek_web.md C3) |
@@ -129,12 +137,12 @@ declarations/2 calls declarations/1 with every bindable parameter at its default
 
 The static declarations (§1) and the render (02) complete what a component declares: **kinds**, **parameters**, **client hooks** and **static assets** are the module's; **element ids**, stable and derived from content structure, and **renders** in each mode are rules on its output (02 §5), checked by the kit; **drawn states** are every component's (02 §6).
 
-**Names** throughout (of slots, roles, state, local keys, events, announcements, shortcut actions, hooks and proxy routes) are non-empty strings. `Declarations.new/2` makes no atom from any of them.
+**Names** throughout (of slots, roles, state, local keys, events, announcements, requests, shortcut actions, hooks and proxy routes) are non-empty strings. `Declarations.new/2` makes no atom from any of them.
 
 **`declarations/1` is pure:** no I/O, no clock, no process. Equal settings give equal declarations. Because it runs at validation, the page DAG, the CSP plan, the observation plan and every budget ceiling exist before anything renders. The kit checks purity by calling it twice per fixture (04 §2).
 
 ```test:declares-defaults
-an empty answer builds the defaults of every key, keys/0 is the fourteen in order, and a keyword list and a map build the same declarations
+an empty answer builds the defaults of every key, keys/0 is the fifteen in order, and a keyword list and a map build the same declarations
 ```
 
 ```test:declares-faults
@@ -308,10 +316,15 @@ a stylesheet's path is its SHA-256, the same CSS the same path; a stylesheet imp
 ### 1.9 Isolation and access {#components-isolation}
 
 - **`isolation`**: `:pure` components (Markdown, cards) render in the page's process from their settings and deliveries. A **`:contained`** component, one with server work, is a pure value with transitions (02 §7), held by its host in a process of its own. Declaring `:contained` without exporting all four transitions is `{:missing, callbacks}` at `[:isolation]`.
+- **`requests`**: the names of what a component's hook may ask its value (02 §7.3), non-empty strings, each once (`:bad_name`, `{:duplicate, name}`). A host passes on a hook's request only under a declared name. Requests are answered by a value, so declaring one needs `isolation: :contained` (`:not_contained` at `[:requests]`), and, given the component module, its `request/2` (`{:missing, ["request/2"]}` at `[:requests]`).
 - **`access`**: the name of the capability a viewer needs to see the component, a non-empty string, or `nil`. The host gates it before rendering, the same way for every component; the component never checks the viewer itself.
 
 ```test:isolation-access
 contained isolation requires the four transitions, naming the missing ones; access is a capability name or nil
+```
+
+```test:isolation-requests
+requests are names, each once, defaulting to none; declaring one needs contained isolation and the module's request/2, each missing a fault at requests
 ```
 
 ## 2. Kinds {#components-kinds}

@@ -16,6 +16,7 @@ defmodule Macaw.Component.Declarations do
     :events,
     :actions,
     :announces,
+    :requests,
     :observes,
     :shortcuts,
     :reading,
@@ -32,6 +33,7 @@ defmodule Macaw.Component.Declarations do
             events: [],
             actions: [],
             announces: [],
+            requests: [],
             observes: [],
             shortcuts: [],
             reading: :glance,
@@ -48,6 +50,7 @@ defmodule Macaw.Component.Declarations do
           events: [String.t()],
           actions: [action()],
           announces: [String.t()],
+          requests: [String.t()],
           observes: [atom()],
           shortcuts: [%{key: String.t(), action: String.t(), description: String.t()}],
           reading: :glance | :scan | :read,
@@ -139,6 +142,7 @@ defmodule Macaw.Component.Declarations do
         names(:events, declarations.events) ++
         action_faults ++
         names(:announces, declarations.announces) ++
+        requests(declarations, module) ++
         observe_faults ++
         shortcuts(declarations.shortcuts) ++
         reading(declarations) ++
@@ -188,6 +192,23 @@ defmodule Macaw.Component.Declarations do
   end
 
   defp names(key, other), do: [{[key], {:not_a_list, other}}]
+
+  # The request names (spec/01 §1.9, 02 §7.3): names, each once, of a :contained
+  # component's requests, which a component module answers through request/2.
+  defp requests(%{requests: requests, isolation: isolation}, module) do
+    named = names(:requests, requests)
+    asked? = is_list(requests) and requests != []
+
+    contained =
+      if asked? and isolation != :contained, do: [{[:requests], :not_contained}], else: []
+
+    answered =
+      if asked? and module != nil and not Macaw.Component.exported?(module, :request, 2),
+        do: [{[:requests], {:missing, ["request/2"]}}],
+        else: []
+
+    named ++ contained ++ answered
+  end
 
   defp observes(list) when is_list(list) do
     vocabulary = Macaw.Component.observations()

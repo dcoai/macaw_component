@@ -57,6 +57,12 @@ defmodule Macaw.Component do
   @typedoc "A contained component's value (spec/02 §7)."
   @type value :: term()
 
+  @typedoc """
+  What a hook asks its contained value (spec/02 §7.3): the name of one of the component's
+  declared `requests`, and the payload the hook sent.
+  """
+  @type request :: {name :: String.t(), payload :: term()}
+
   @callback parameters() :: %{String.t() => Parameter.t()}
   @callback declarations(settings :: %{String.t() => term()}) ::
               {:ok, keyword() | map()} | {:error, [fault()]}
@@ -68,8 +74,23 @@ defmodule Macaw.Component do
   @callback delivery(value(), slot :: String.t(), Macaw.Data.Delivery.t()) :: value()
   @callback size(value(), {number(), number()}) :: value()
   @callback bound(value(), name :: String.t(), new :: term()) :: value()
+  @callback init(settings :: map(), Macaw.Component.Context.t(), from :: value()) :: value()
+  @callback tick_interval(value()) :: pos_integer() | nil
+  @callback tick(value(), ms :: integer()) :: value()
+  @callback clock(value(), ms :: integer()) :: value()
+  @callback request(value(), request()) :: {answer :: term(), value()}
 
-  @optional_callbacks budget: 3, order: 2, init: 2, delivery: 3, size: 2, bound: 3
+  @optional_callbacks budget: 3,
+                      order: 2,
+                      init: 2,
+                      delivery: 3,
+                      size: 2,
+                      bound: 3,
+                      init: 3,
+                      tick_interval: 1,
+                      tick: 2,
+                      clock: 2,
+                      request: 2
 
   defmacro __using__(opts) do
     info =
@@ -198,9 +219,7 @@ defmodule Macaw.Component do
   @spec budget(module(), String.t(), map(), {number(), number()}) ::
           {:ok, pos_integer() | nil} | {:error, {:bad_budget, term()}}
   def budget(module, slot, settings, {_w, _h} = size) when is_binary(slot) do
-    Code.ensure_loaded(module)
-
-    if function_exported?(module, :budget, 3) do
+    if exported?(module, :budget, 3) do
       case module.budget(slot, settings, size) do
         rows when (is_integer(rows) and rows > 0) or is_nil(rows) -> {:ok, rows}
         other -> {:error, {:bad_budget, other}}
@@ -246,9 +265,7 @@ defmodule Macaw.Component do
 
   # The checked answer of `order/2`, with the roles of its slot when it names any.
   defp asked_order(module, slot, settings) do
-    Code.ensure_loaded(module)
-
-    if function_exported?(module, :order, 2) do
+    if exported?(module, :order, 2) do
       answer = module.order(slot, settings)
 
       case checked_order(answer, module, slot, settings) do
@@ -326,8 +343,17 @@ defmodule Macaw.Component do
   @doc "Whether a module exports every contained transition."
   @spec contained?(module()) :: boolean()
   def contained?(module) do
+    Enum.all?(@transitions, fn {name, arity} -> exported?(module, name, arity) end)
+  end
+
+  @doc false
+  # Whether a module exports a callback, the module loaded first: `function_exported?/3`
+  # alone answers false for a module the VM hasn't loaded yet, which would skip an optional
+  # callback silently. Every optional callback is asked through it.
+  @spec exported?(module(), atom(), arity()) :: boolean()
+  def exported?(module, name, arity) do
     Code.ensure_loaded(module)
-    Enum.all?(@transitions, fn {name, arity} -> function_exported?(module, name, arity) end)
+    function_exported?(module, name, arity)
   end
 
   @doc "A contained component's `init/2` (spec/02 §7)."
@@ -347,6 +373,78 @@ defmodule Macaw.Component do
   @doc "A contained component's `bound/3` (spec/02 §7)."
   @spec bound(module(), value(), String.t(), term()) :: value()
   def bound(module, value, name, new), do: contained!(module).bound(value, name, new)
+
+  @doc """
+  A contained component initialized again, given the value it replaces (spec/02 §7.1): its
+  `init/3` when it has one, so it carries what still holds (a warm layout, a cache), else
+  its `init/2`, starting cold.
+  """
+  @spec init(module(), map(), Macaw.Component.Context.t(), value()) :: value()
+  def init(module, settings, %Macaw.Component.Context{} = context, from) do
+    if exported?(contained!(module), :init, 3),
+      do: module.init(settings, context, from),
+      else: module.init(settings, context)
+  end
+
+  @doc """
+  The milliseconds a contained value asks to wait for its next tick (spec/02 §7.2):
+  `{:ok, nil}` for a component without both `tick_interval/1` and `tick/2`, else
+  `{:ok, ms}` for a positive integer or `nil`, and `{:error, {:bad_tick_interval, answer}}`
+  otherwise.
+  """
+  @spec tick_interval(module(), value()) ::
+          {:ok, pos_integer() | nil} | {:error, {:bad_tick_interval, term()}}
+  def tick_interval(module, value) do
+    if ticks?(contained!(module)) do
+      case module.tick_interval(value) do
+        ms when (is_integer(ms) and ms > 0) or is_nil(ms) -> {:ok, ms}
+        other -> {:error, {:bad_tick_interval, other}}
+      end
+    else
+      {:ok, nil}
+    end
+  end
+
+  @doc """
+  A contained value stepped once at the host's monotonic `ms` (spec/02 §7.2). A component
+  without both tick callbacks steps nothing: the value as given.
+  """
+  @spec tick(module(), value(), integer()) :: value()
+  def tick(module, value, ms) when is_integer(ms) do
+    if ticks?(contained!(module)), do: module.tick(value, ms), else: value
+  end
+
+  @doc """
+  A contained value given the easing clock (spec/02 §7.4): `ms`, the host's monotonic
+  milliseconds, which a host that ticks gives before each batch's inputs. A component
+  without `clock/2`, or without both tick callbacks, takes no clock: the value as given.
+  """
+  @spec clock(module(), value(), integer()) :: value()
+  def clock(module, value, ms) when is_integer(ms) do
+    if ticks?(contained!(module)) and exported?(module, :clock, 2),
+      do: module.clock(value, ms),
+      else: value
+  end
+
+  defp ticks?(module), do: exported?(module, :tick_interval, 1) and exported?(module, :tick, 2)
+
+  @doc """
+  A hook's request answered by its contained value (spec/02 §7.3): `{:ok, {answer, value}}`,
+  `{:error, :no_request}` for a component without `request/2`, and
+  `{:error, {:bad_request, answer}}` for an answer that is no `{answer, value}` pair.
+  """
+  @spec request(module(), value(), request()) ::
+          {:ok, {term(), value()}} | {:error, :no_request | {:bad_request, term()}}
+  def request(module, value, {name, _payload} = request) when is_binary(name) and name != "" do
+    if exported?(contained!(module), :request, 2) do
+      case module.request(value, request) do
+        {answer, value} -> {:ok, {answer, value}}
+        other -> {:error, {:bad_request, other}}
+      end
+    else
+      {:error, :no_request}
+    end
+  end
 
   # The core calls the transitions only on a module contained?/1 holds for; another is the
   # caller's bug, refused by name (an :invariant of ci/raises_allowlist.exs).
@@ -372,6 +470,7 @@ defmodule Macaw.Component do
   defp words(:bad_name), do: "is not a non-empty string"
   defp words(:required), do: "is required"
   defp words(:bindable_without_default), do: "is bindable, so it needs a default"
+  defp words(:not_contained), do: "is answered by a contained value: needs isolation: :contained"
   defp words({:duplicate, name}), do: "#{inspect(name)} is declared twice"
   defp words({:missing, list}) when is_list(list), do: "lacks #{inspect(list)}"
   defp words({:bad_declarations, other}), do: "declarations/1 answered #{inspect(other)}"

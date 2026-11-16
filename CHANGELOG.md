@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New: the contained value's optional callbacks** (#54, #55, spec/02 §7.1–§7.5). `init/3` takes the value it replaces, and `Macaw.Component.init/4` calls it, or `init/2` without it. `tick_interval/1` and `tick/2` let a value step itself on its host's ticks, through `tick_interval/2` and `tick/3`. `clock/2` is the easing clock that a host that ticks gives before each batch, through `clock/3`. `request/2` answers what a hook asks, through `request/3`, under the names a new declaration, `requests`, lists. The kit's `:contained` check finds unpaired tick callbacks, a clock without ticks, bad intervals, impure steps and unanswered requests. A fixture can give `requests:` payloads. There is no render projection: copying a value of 2,500 items' scene data between processes takes about 1 ms (`scripts/crossing.exs`). A component without the new callbacks is unchanged, but code listing `Declarations.keys/0` sees `requests`.
+
 ## v0.12.0 (2026-11-14)
 
 **On macaw_data 0.17** (#52). macaw_component depends on `macaw_data ~> 0.17.0`, so a host can take macaw_data's `Macaw.Data.Format` (macaw#323). Nothing in macaw_component's API changes. It is breaking only for an adopter pinning macaw_data `~> 0.14`, `~> 0.15` or `~> 0.16`.

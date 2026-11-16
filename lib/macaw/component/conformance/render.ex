@@ -9,7 +9,7 @@ if Code.ensure_loaded?(LazyHTML) do
     alias Macaw.Component.Conformance.Html
     alias Macaw.Data.Schema
 
-    @fixture_keys [:name, :settings, :deliveries, :events, :bindings, :schemas]
+    @fixture_keys [:name, :settings, :deliveries, :events, :bindings, :schemas, :requests]
 
     @doc false
     # The fixtures with their defaults, and every fault by path under [:fixtures]: a
@@ -31,7 +31,8 @@ if Code.ensure_loaded?(LazyHTML) do
             deliveries: %{},
             events: [],
             bindings: %{},
-            schemas: %{}
+            schemas: %{},
+            requests: %{}
           }
 
           {schemas, schema_faults} = schemas(Map.get(fixture, :schemas, %{}), i)
@@ -142,10 +143,12 @@ if Code.ensure_loaded?(LazyHTML) do
     end
 
     @doc false
-    # A contained component's value: init, then each delivered slot, then the size.
-    @spec value(module(), map(), map(), Context.t()) :: term()
-    def value(module, fixture, settings, context) do
+    # A contained component's value: init, then the clock when one is given, then each
+    # delivered slot, then the size.
+    @spec value(module(), map(), map(), Context.t(), integer() | nil) :: term()
+    def value(module, fixture, settings, context, clock \\ nil) do
       value = Component.init(module, settings, context)
+      value = if clock, do: Component.clock(module, value, clock), else: value
 
       value =
         fixture.deliveries

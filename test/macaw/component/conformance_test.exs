@@ -19,7 +19,9 @@ defmodule Macaw.Component.ConformanceTest do
     {Honest.Field, [now: @now]},
     {Honest.Tabs, [now: @now]},
     {Honest.Swatch, [now: @now]},
-    {Honest.Scene, [now: @now, fixtures: [%{deliveries: %{"frames" => @sections}}]]}
+    {Honest.Scene, [now: @now, fixtures: [%{deliveries: %{"frames" => @sections}}]]},
+    {Honest.Glide,
+     [now: @now, fixtures: [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]]}
   ]
 
   @points Delivery.new!([%{name: "a", v: 1, w: 2}, %{name: "b", v: 3, w: nil}])
@@ -275,6 +277,41 @@ defmodule Macaw.Component.ConformanceTest do
 
     assert Conformance.check(:contained, Broken, now: @now) == []
     assert Conformance.check(:contained, Honest.Scene, now: @now) == []
+  end
+
+  @tag verifies: "kit-contained-callbacks"
+  test "kit-contained-callbacks: unpaired ticks, bad intervals, impure steps, unanswered requests" do
+    where = {"fixture 1", nil, nil}
+
+    assert Conformance.check(:contained, Broken.Ticks, now: @now) == [
+             contained: {where, {:unpaired_tick, "tick_interval/1"}},
+             contained: {where, {:unticked_clock, ["tick_interval/1"]}}
+           ]
+
+    callbacks = fn flaw ->
+      Conformance.check(:contained, Broken.Callbacks,
+        fixtures: [%{settings: %{"flaw" => flaw}}],
+        now: @now
+      )
+    end
+
+    requests = [
+      contained: {where, {:bad_request, "arm", :armed}},
+      contained: {where, {:impure_request, "key"}}
+    ]
+
+    assert callbacks.("interval") == [{:contained, {where, {:bad_tick_interval, 0}}} | requests]
+    assert callbacks.("tick") == [{:contained, {where, :impure_tick}} | requests]
+    assert callbacks.("init") == [{:contained, {where, :impure_init}} | requests]
+
+    for {check, finding} <-
+          callbacks.("interval") ++ Conformance.check(:contained, Broken.Ticks, now: @now) do
+      assert Conformance.format({check, finding}) =~ ~r/\Acontained \(fixture 1\): \S/
+    end
+
+    fixtures = [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]
+    assert Conformance.check(:contained, Honest.Glide, fixtures: fixtures, now: @now) == []
+    assert Conformance.check(Honest.Glide, fixtures: fixtures, now: @now) == []
   end
 
   @tag verifies: "kit-fixtures"

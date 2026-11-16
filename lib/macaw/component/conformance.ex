@@ -213,6 +213,31 @@ if Code.ensure_loaded?(LazyHTML) do
       do:
         "the fixture's schema for #{inspect(slot)} is version #{String.slice(given, 0, 12)}, but its delivery was produced under #{String.slice(delivered, 0, 12)}"
 
+    defp words(:impure_value), do: "equal inputs give different values"
+
+    defp words(:impure_init),
+      do: "initialized again from equal values, it answers different values"
+
+    defp words(:impure_tick), do: "a tick at equal ms from equal values answers different values"
+
+    defp words({:unpaired_tick, missing}),
+      do: "exports one tick callback without the other, #{missing}, so it is never ticked"
+
+    defp words({:unticked_clock, missing}),
+      do: "exports clock/2 without #{Enum.join(missing, " and ")}, so its ease never moves on"
+
+    defp words({:bad_tick_interval, answer}),
+      do: "tick_interval answered #{inspect(answer)}, not a positive integer or nil"
+
+    defp words({:unanswered_request, name}),
+      do: "declares the request #{inspect(name)} but has no request/2"
+
+    defp words({:bad_request, name, answer}),
+      do: "request #{inspect(name)} answered #{inspect(answer)}, not {answer, value}"
+
+    defp words({:impure_request, name}),
+      do: "request #{inspect(name)} answers differently for equal inputs"
+
     defp words({:ignores_binding, slot}),
       do: "does not read the fields bound in #{inspect(slot)} from the context's bindings"
 

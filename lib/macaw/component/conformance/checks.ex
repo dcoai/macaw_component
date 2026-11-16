@@ -790,7 +790,19 @@ if Code.ensure_loaded?(LazyHTML) do
       end
 
       value = run.()
+      draw = fn v -> draw(module, info, context, settings, declarations, v) end
+      draw.(value)
 
+      impure = if run.() == value, do: [], else: [:impure_value]
+
+      impure ++
+        unpaired_tick(module) ++
+        reinit(module, settings, context, value, draw) ++
+        tick(module, Render.value(module, fixture, settings, context, 0), draw) ++
+        Enum.flat_map(declarations.requests, &request(module, value, &1, fixture, draw))
+    end
+
+    defp draw(module, info, context, settings, declarations, value) do
       for kind <- info.kinds do
         {:ok, assigns} =
           Macaw.Component.Assigns.new(
@@ -804,8 +816,78 @@ if Code.ensure_loaded?(LazyHTML) do
 
         Render.render(module, kind, assigns)
       end
+    end
 
-      if run.() == value, do: [], else: [:impure_value]
+    # The tick callbacks come as a pair (spec/02 §7.2): one without the other is never
+    # ticked, which is the component's bug.
+    # clock/2 needs the pair too (§7.4): nothing would move its ease on.
+    defp unpaired_tick(module) do
+      missing =
+        for {name, arity} <- [tick_interval: 1, tick: 2],
+            not Component.exported?(module, name, arity),
+            do: "#{name}/#{arity}"
+
+      unpaired = if length(missing) == 1, do: [{:unpaired_tick, hd(missing)}], else: []
+
+      unticked =
+        if missing != [] and Component.exported?(module, :clock, 2),
+          do: [{:unticked_clock, missing}],
+          else: []
+
+      unpaired ++ unticked
+    end
+
+    # A value initialized again from the one it replaces renders, and equal inputs give
+    # equal values (spec/02 §7.1).
+    defp reinit(module, settings, context, value, draw) do
+      if Component.exported?(module, :init, 3) do
+        again = Component.init(module, settings, context, value)
+        draw.(again)
+        if Component.init(module, settings, context, value) == again, do: [], else: [:impure_init]
+      else
+        []
+      end
+    end
+
+    # A value built with the clock renders; its interval is a positive integer or nil, and
+    # a tick at that interval answers a value that renders, equal for equal inputs
+    # (spec/02 §7.2, §7.4).
+    defp tick(module, value, draw) do
+      draw.(value)
+
+      case Component.tick_interval(module, value) do
+        {:ok, nil} ->
+          []
+
+        {:ok, ms} ->
+          ticked = Component.tick(module, value, ms)
+          draw.(ticked)
+          if Component.tick(module, value, ms) == ticked, do: [], else: [:impure_tick]
+
+        {:error, {:bad_tick_interval, answer}} ->
+          [{:bad_tick_interval, answer}]
+      end
+    end
+
+    # Every declared request is answered with a value that renders, equal for equal inputs
+    # (spec/02 §7.3); the payload is the fixture's for the name, else nil.
+    defp request(module, value, name, fixture, draw) do
+      asked = {name, Map.get(fixture.requests, name)}
+
+      case Component.request(module, value, asked) do
+        {:ok, {_answer, answered} = answer} ->
+          draw.(answered)
+
+          if Component.request(module, value, asked) == {:ok, answer},
+            do: [],
+            else: [{:impure_request, name}]
+
+        {:error, :no_request} ->
+          [{:unanswered_request, name}]
+
+        {:error, {:bad_request, answer}} ->
+          [{:bad_request, name, answer}]
+      end
     end
   end
 end

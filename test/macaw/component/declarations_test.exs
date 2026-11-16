@@ -22,6 +22,7 @@ defmodule Macaw.Component.DeclarationsTest do
              :events,
              :actions,
              :announces,
+             :requests,
              :observes,
              :shortcuts,
              :reading,
@@ -41,6 +42,7 @@ defmodule Macaw.Component.DeclarationsTest do
              events: [],
              actions: [],
              announces: [],
+             requests: [],
              observes: [],
              shortcuts: [],
              reading: :glance,
@@ -290,5 +292,29 @@ defmodule Macaw.Component.DeclarationsTest do
 
     assert {:ok, %{access: "metrics.read"}} = new(access: "metrics.read")
     assert {:error, [{[:access], :bad_name}]} = new(access: :admin)
+  end
+
+  @tag verifies: "isolation-requests"
+  test "isolation-requests: names, each once, of a contained component with request/2" do
+    assert {:ok, %{requests: []}} = new([])
+
+    assert {:ok, %{requests: ["arm", "key"]}} =
+             new(isolation: :contained, requests: ["arm", "key"])
+
+    assert {:error, faults} = new(isolation: :contained, requests: ["arm", "arm", ""])
+    assert Enum.sort(faults) == [{[:requests], {:duplicate, "arm"}}, {[:requests, 2], :bad_name}]
+
+    assert new(isolation: :contained, requests: "arm") ==
+             {:error, [{[:requests], {:not_a_list, "arm"}}]}
+
+    assert new(requests: ["arm"]) == {:error, [{[:requests], :not_contained}]}
+
+    assert Component.format_fault({[:requests], :not_contained}) ==
+             "requests: is answered by a contained value: needs isolation: :contained"
+
+    assert Declarations.new([isolation: :contained, requests: ["arm"]], Scene) ==
+             {:error, [{[:requests], {:missing, ["request/2"]}}]}
+
+    assert {:ok, %{requests: ["arm", "key"]}} = Component.declarations(Honest.Glide, %{})
   end
 end

@@ -162,9 +162,84 @@ render(kind, assigns)            → markup     # assigns.value is the value
 - **The value is pure.** Equal inputs give equal values; a transition does no I/O, reads no clock and starts no process. Server work (a scene's simulation, a layout that takes time) is what the value computes, and its host decides where that runs.
 - **The process around the value is the host's:** under Macaw, `macaw_live`'s contained cell, heap-limited and restarted with a backoff, shown as `crashed` meanwhile; in an adopter's own host, whatever it uses (a LiveView's assigns, a test). The value never knows which. (visualize.md C13; dcotek_web.md C13.)
 - **The dispatch functions** `Macaw.Component.init/3`, `delivery/4`, `size/3` and `bound/4` call a contained component's transitions, refusing a `:pure` component with `ArgumentError`: the core calls them only on a module `contained?/1` holds for, so another is the caller's bug, an invariant the raises allowlist names (#33).
+- **Optional callbacks beside the four** (#54): initializing again from the value replaced (§7.1), ticks (§7.2), requests (§7.3) and the easing clock (§7.4). Their dispatch functions refuse a `:pure` component as the four do, and answer for a component without the callback as §7.1–§7.3 say, so a component that has none is contained as before.
 
 ```test:contained-transitions
 a contained component's value moves through init, delivery, size and bound, and the dispatch functions refuse a pure component
+```
+
+### 7.1 Initialized again {#components-contained-reinit}
+
+**A host initializes a contained value again when what `init/2` built it from changes:** a setting no binding carries, a bound slot's schema (a new version), or the component in the cell. The value it replaces may hold what still holds after the change (a warm layout, a cache, the drawing to show until the first delivery), so the component is handed it (as visualize's `init` with `from:`):
+
+- **`init(settings, context, from)`**, an optional callback, answers the new value, given `from`, the value it replaces. It is a transition like the others: pure, `from` an input. The component judges what in `from` still holds; a `from` it doesn't recognize, such as another component's value after a swap, starts it cold.
+- **`Macaw.Component.init(module, settings, context, from)`** calls `init/3` when the component has it, and `init/2` otherwise, so a component without it starts cold and draws at its first delivery.
+- The host then drives the value as after `init/2`: each held delivery, each bound value, the size.
+
+```test:contained-reinit
+init/4 hands a component's init/3 the value it replaces, and calls init/2 for a component without it; equal inputs give equal values; a pure component is refused
+```
+
+### 7.2 Ticks {#components-contained-ticks}
+
+**A value that changes with time steps itself, on ticks its host gives it** (a force simulation settling, a scene's playback; [macaw_live 02 §2.1](https://github.com/dcoai/macaw_live/blob/main/spec/02-contained-cells.md#live-cells-ticks)). Two optional callbacks, a pair:
+
+- **`tick_interval(value)`** answers the milliseconds until the value wants its next step, a positive integer, or `nil` when it wants none (a simulation that has settled). The pace is the value's, read after each change, so a value stops ticking by itself and starts again when a transition unsettles it.
+- **`tick(value, ms)`** answers the value one step on, at `ms`, the host's monotonic milliseconds. **`ms` is given, never read:** the value reads no clock, and equal values ticked at equal `ms` are equal.
+- **They come as a pair.** A component with one and not the other is never ticked, and the kit finds it (04 §2).
+- **The dispatch functions:** `Macaw.Component.tick_interval(module, value)` answers `{:ok, nil}` for a component without both callbacks, `{:ok, ms}` for a positive integer or `nil`, and `{:error, {:bad_tick_interval, answer}}` otherwise. `Macaw.Component.tick(module, value, ms)` calls `tick/2`, and for a component without both answers the value as given: it has no step to take.
+- **The timer is the host's:** the floor on the interval (16 ms under `macaw_live`), the one pending tick that a value slower than its pace gets, never a queue, and ticking only while connected. A socketless, neutral or print render never ticks: it draws the value its transitions reached.
+
+```test:contained-ticks
+tick_interval/2 answers a ticking value's interval, nil once it settles and for a component without both callbacks, and a bad interval is an error; tick/3 steps the value at the given ms, equal values at equal ms equal, and answers the value as given for a component without both; a pure component is refused
+```
+
+### 7.3 Requests {#components-contained-requests}
+
+**A hook asks its contained value what only the value knows** (the Frame's keyboard `key`, `arm` and `disarm`, [macaw_frame 01 §9](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-contract-needs)), so a hook's arrays are computed when it asks, never written into every drawing:
+
+- **A request** is `{name, payload}`: `name` one of the component's declared `requests` (01 §1.9), `payload` the hook's, as it arrived. A host passes on only a declared name; the payload is untrusted input that the value reads, and a payload it can't read is answered as such, as a value, never a raise.
+- **`request(value, request)`**, an optional callback, answers `{answer, value}`: what the host sends back to the hook, as terms, and the value after the request (arming moves it; a keyboard move may only answer).
+- **`Macaw.Component.request(module, value, request)`** answers `{:ok, {answer, value}}`, `{:error, :no_request}` for a component without `request/2`, and `{:error, {:bad_request, answer}}` for an answer that is no pair.
+- **A host applies requests** after a batch's deliveries, bound values and size, and before its tick, in the order they came. The transport, a hook's `"mw-request"` and the host's `"mw:answer"`, is [macaw_live 05 §7](https://github.com/dcoai/macaw_live/blob/main/spec/05-client.md#live-client-wire)'s until the client module carries it.
+
+```test:contained-requests
+request/3 hands a component's request/2 the name and payload and answers its answer and value; a component without request/2 is no_request, an answer that is no pair a bad_request; a pure component is refused
+```
+
+### 7.4 The easing clock {#components-contained-easing}
+
+**A value that eases on the server** (a domain moving to a delivery's extent, mark values moving to new data) needs to know when a transition happened, and a transition reads no clock. So a host that ticks gives the value its clock:
+
+- **`clock(value, ms)`**, an optional callback, answers the value holding `ms`, the host's monotonic milliseconds. A host that ticks (§7.2) calls it **before each batch's inputs**, with the batch's `ms`, so every transition of the batch that draws knows the time it draws at. It is an input like the others: pure, equal values at equal `ms` equal.
+- **The ease is the value's.** A transition that sets a new target starts an ease at the clock's `ms` and draws its first frame; `tick_interval/1` answers while it eases, and each `tick(value, ms)` draws the frame at that `ms`; at the ease's end the value draws its target and answers `nil`.
+- **A value given no clock eases nothing.** A host that never ticks never gives it (a socketless, neutral or print render, a test, an adopter's host without ticks), and the value's transitions draw their targets at once: motion degrades to none, never to a frame frozen partway. A value whose clock is behind (a host that stopped ticking) is the host's bug, so a host gives the clock only while it ticks.
+- **`clock/2` needs the tick pair:** without it nothing would ever move the ease on, so the kit finds a component with `clock/2` and without both tick callbacks (04 §2).
+- **`Macaw.Component.clock(module, value, ms)`** calls `clock/2`, and for a component without it, or without both tick callbacks, answers the value as given.
+
+The transitions keep their arguments: a clock argument to each would change four callbacks every contained component implements, and the context reaches a value at `init` alone. The clock rides beside the ticks instead, which a moving value asks for anyway. The reduced-motion preference, once the context carries it (#54), is the value's to read in its render.
+
+```test:contained-easing
+a value given the clock eases to a delivery's target from the clock's ms, draws each tick's frame at its ms and answers an interval while it eases, then draws the target and answers nil; equal values at equal ms are equal; given no clock it draws the target at once; clock/3 answers the value as given for a component without clock/2 or the tick pair
+```
+
+### 7.5 The crossing, and no render projection {#components-contained-crossing}
+
+**`render/2` reads the whole value; the contract has no projection of it** (#54's option, decided by measurement in #55). A host that holds the value in another process than the one that renders (`macaw_live`'s contained cell) copies it there on each change ([macaw_live 07 §5](https://github.com/dcoai/macaw_live/blob/main/spec/07-performance.md#live-perf-boundary)). `scripts/crossing.exs` measures the copy of a value holding the scene data of 2,500 drawn items (each item's geometry, class, label, identity and rendered segment, a hit index and keyboard points), built in one process and sent to another, the median of 9 runs (OTP 29):
+
+| The value's scene | Flat size | Reductions, both sides | Copy |
+|---|---|---|---|
+| items as terms | 250,576 words | 1,073 | 0.9–1.3 ms |
+| segments as binaries apart | 263,799 words | 1,276 | 1.1–1.3 ms |
+| items as one binary too | 94,815 words | 270–285 | 0.5–0.65 ms |
+
+**About 1% of `macaw_live`'s 100 ms move budget**, under the 10% that would call for a projection. So there is no `render_value/1`: it would buy a millisecond for a second shape of every value and a kit check that rendering the projection equals rendering the value. Reductions understate a copy, which the runtime counts as a few reductions whatever its size, so the decision is made on the milliseconds.
+
+- **Keep what the render reads compact.** The binary form is also what meets `macaw_live`'s flat-size bound for its reference grid (100,000 words).
+- **At 50,000 items** the same value copies in 47–59 ms (30 ms as a binary), half the budget. A component drawing that many keeps its drawing as binaries and its scene reduced to what it draws (a line's pixel columns), and `macaw_frame`'s gates hold it to `macaw_live`'s bound. Should they fail with that applied, the projection is proposed then, as an optional callback.
+
+```test:contained-crossing
+a contained value of 2,500 items' scene data reaches another process whole, and render reads it from assigns as given; held as binaries, its segments cross at a flat size that does not grow with their bytes
 ```
 
 ## 8. The client protocols {#components-client}
