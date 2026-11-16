@@ -6,7 +6,7 @@
 //
 // and a hook imports it as
 //
-//     import { announce, bus, emit } from "/macaw_component/client.js";
+//     import { announce, bus, emit, request, onAnswer, reportSize } from "/macaw_component/client.js";
 //
 // The names below are Macaw.Component.Client's; the module holds no source of a
 // component's names: what a component declares reaches it as the data attributes
@@ -24,6 +24,10 @@ const INSTANCE_ATTRIBUTE = 'data-mw-instance';
 const EVENTS_ATTRIBUTE = 'data-mw-events';
 const EVENT_NAME = 'mw-event';
 const EVENT_PARAM = 'mw';
+const REQUESTS_ATTRIBUTE = 'data-mw-requests';
+const REQUEST_EVENT = 'mw-request';
+const ANSWER_EVENT = 'mw:answer';
+const SIZE_EVENT = 'macaw:size';
 
 // At most one announcement per region in this many milliseconds; requests arriving
 // meanwhile wait in the region's queue.
@@ -38,6 +42,10 @@ export const names = Object.freeze({
   instanceAttribute: INSTANCE_ATTRIBUTE,
   eventsAttribute: EVENTS_ATTRIBUTE,
   eventName: EVENT_NAME,
+  requestsAttribute: REQUESTS_ATTRIBUTE,
+  requestEvent: REQUEST_EVENT,
+  answerEvent: ANSWER_EVENT,
+  sizeEvent: SIZE_EVENT,
   intervalMs: INTERVAL_MS
 });
 
@@ -211,4 +219,75 @@ export function emit(hook, name, { value, identity } = {}) {
   if (identity !== undefined) payload.identity = identity;
   // JSON.stringify writes a Date through its toJSON, toISOString: UTC, with a Z.
   hook.pushEvent(EVENT_NAME, { [EVENT_PARAM]: JSON.stringify(payload) });
+}
+
+// ---------------------------------------------------------------------------------------
+// Requests and size reports (spec/02 §8.5): what a hook asks its contained value, the
+// answer the host pushes back, and the size a hook measures for its instance.
+
+// The instance of the nearest element carrying Client.attributes/2's instance, or a
+// thrown Error naming the caller: a hook outside its component is its bug.
+function instanceOf(el, caller) {
+  const holder = el instanceof Element ? el.closest('[' + INSTANCE_ATTRIBUTE + ']') : null;
+  if (holder === null) throw new Error(caller + ': no ' + INSTANCE_ATTRIBUTE + ' on the element or an ancestor');
+  return holder.getAttribute(INSTANCE_ATTRIBUTE);
+}
+
+function refuseUndeclaredRequest(el, name, caller) {
+  if (typeof name !== 'string' || !declared(el, REQUESTS_ATTRIBUTE).includes(name)) {
+    throw new Error(caller + ': the request ' + JSON.stringify(name) + ' is not declared in requests by this component');
+  }
+}
+
+// request(hook, name, payload) asks the hook's contained value through hook.pushEvent:
+// "mw-request" with {instance, name, payload}, the payload as given (null when absent),
+// which the host passes to the value's request/2 under a declared name only. A name the
+// component doesn't declare in requests throws an Error naming it, and nothing is sent.
+export function request(hook, name, payload = null) {
+  const el = hook.el;
+  refuseUndeclaredRequest(el, name, 'request');
+  hook.pushEvent(REQUEST_EVENT, { instance: instanceOf(el, 'request'), name, payload });
+}
+
+// onAnswer(hook, name, callback) calls callback(answer) for each "mw:answer" the host
+// pushes, {instance, name, answer}, whose instance is the hook's and whose name is name:
+// LiveView hands a pushed event to every hook handling it, so the instance tells this
+// one's apart. It answers the function that stops listening. An undeclared name throws,
+// as request does, and a callback that is no function throws a TypeError.
+export function onAnswer(hook, name, callback) {
+  const el = hook.el;
+  refuseUndeclaredRequest(el, name, 'onAnswer');
+  if (typeof callback !== 'function') throw new TypeError('onAnswer: a callback is a function');
+  const instance = instanceOf(el, 'onAnswer');
+  const ref = hook.handleEvent(ANSWER_EVENT, (pushed) => {
+    if (pushed !== null && typeof pushed === 'object' && pushed.instance === instance && pushed.name === name) {
+      callback(pushed.answer);
+    }
+  });
+  return () => hook.removeHandleEvent(ref);
+}
+
+// The display's pixel ratio: window.devicePixelRatio where it is a positive finite number,
+// else 1.
+export function pixelRatio() {
+  const ratio = window.devicePixelRatio;
+  return typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+}
+
+function positive(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+// reportSize(el, {width, height, ratio}) dispatches "macaw:size" on el, bubbling, with
+// detail {width, height, ratio}: the size, in CSS pixels, the hook measured for its
+// instance, and the ratio, pixelRatio() when not given. The host takes it for the
+// instance of the nearest data-mw-instance and stops measuring that instance itself. A
+// width, height or ratio that is no positive finite number throws a TypeError, and
+// nothing is dispatched.
+export function reportSize(el, { width, height, ratio = pixelRatio() } = {}) {
+  if (!positive(width) || !positive(height)) {
+    throw new TypeError('reportSize: width and height are positive numbers, got ' + JSON.stringify([width, height]));
+  }
+  if (!positive(ratio)) throw new TypeError('reportSize: a ratio is a positive number, got ' + JSON.stringify(ratio));
+  el.dispatchEvent(new CustomEvent(SIZE_EVENT, { detail: { width, height, ratio }, bubbles: true }));
 }

@@ -75,10 +75,12 @@ defmodule Macaw.Component.RenderingTest do
                :instance,
                :size,
                :measured,
+               :ratio,
                :root_font_size,
                :heading_level,
                :theme,
                :preferences,
+               :motion,
                :now,
                :bindings,
                :schemas,
@@ -123,6 +125,29 @@ defmodule Macaw.Component.RenderingTest do
                now: @now,
                preferences: %{zone: "UTC", units: :imperial_ish, shortcuts: %{}}
              )
+  end
+
+  @tag verifies: "context-ratio-motion"
+  test "context-ratio-motion: ratio 1 and motion full by default; a bad ratio or motion is a fault at its key" do
+    assert %{ratio: 1, motion: :full} = context()
+    assert Context.motions() == [:full, :reduce]
+
+    attrs = [mode: :live, instance: "a", size: {1, 1}, now: @now]
+
+    assert {:ok, %{ratio: 2.5, motion: :reduce}} =
+             Context.new(attrs ++ [ratio: 2.5, motion: :reduce])
+
+    for ratio <- [0, -1, "2", nil] do
+      assert Context.new(attrs ++ [ratio: ratio]) == {:error, [{[:ratio], :not_positive}]}
+    end
+
+    for motion <- [:reduced, "reduce", nil] do
+      assert Context.new(attrs ++ [motion: motion]) ==
+               {:error, [{[:motion], {:unknown_motion, motion}}]}
+    end
+
+    assert {:error, [{[:motion], _}, {[:ratio], :not_positive}]} =
+             Context.new(attrs ++ [ratio: 0, motion: :none])
   end
 
   @tag verifies: "context-bindings"
@@ -559,14 +584,24 @@ defmodule Macaw.Component.RenderingTest do
 
     assert Client.attributes(emits, context()) ==
              Client.attributes(emits) ++
-               [{"data-mw-instance", "c1"}, {"data-mw-events", ~s(["zoom","brush"])}]
+               [
+                 {"data-mw-instance", "c1"},
+                 {"data-mw-events", ~s(["zoom","brush"])},
+                 {"data-mw-requests", "[]"}
+               ]
 
-    assert {Client.instance_attribute(), Client.events_attribute()} ==
-             {"data-mw-instance", "data-mw-events"}
+    assert {Client.instance_attribute(), Client.events_attribute(), Client.requests_attribute()} ==
+             {"data-mw-instance", "data-mw-events", "data-mw-requests"}
 
     assert Client.attributes(none, context()) ==
              Client.attributes(none) ++
-               [{"data-mw-instance", "c1"}, {"data-mw-events", "[]"}]
+               [{"data-mw-instance", "c1"}, {"data-mw-events", "[]"}, {"data-mw-requests", "[]"}]
+
+    # A hook that asks its value reads the requests, in declared order.
+    {:ok, asks} = Declarations.new([isolation: :contained, requests: ["key", "arm"]], nil)
+
+    assert List.last(Client.attributes(asks, context())) ==
+             {"data-mw-requests", ~s(["key","arm"])}
   end
 
   @tag verifies: "client-module"
@@ -603,6 +638,52 @@ defmodule Macaw.Component.RenderingTest do
     assert text =~ "hook.pushEvent(EVENT_NAME, { [EVENT_PARAM]: JSON.stringify(payload) })"
     assert text =~ "declared(el, EVENTS_ATTRIBUTE).includes(name)"
     assert text =~ "is not declared in events by this component"
+  end
+
+  @tag verifies: "client-requests"
+  test "client-requests: request, onAnswer and reportSize carry the wire's names and refuse what isn't declared" do
+    text = File.read!(Application.app_dir(:macaw_component, Client.module_path()))
+
+    # The names are Client's, each once in the module, and in its frozen names.
+    for {const, name, key} <- [
+          {"REQUESTS_ATTRIBUTE", Client.requests_attribute(), "requestsAttribute"},
+          {"REQUEST_EVENT", Client.request_event(), "requestEvent"},
+          {"ANSWER_EVENT", Client.answer_event(), "answerEvent"},
+          {"SIZE_EVENT", Client.size_event(), "sizeEvent"}
+        ] do
+      assert text =~ "const #{const} = '#{name}';"
+      assert text =~ "  #{key}: #{const},"
+    end
+
+    assert {Client.request_event(), Client.answer_event(), Client.size_event()} ==
+             {"mw-request", "mw:answer", "macaw:size"}
+
+    # request pushes {instance, name, payload} on the request event, a declared name only.
+    assert text =~ "export function request(hook, name, payload = null)"
+
+    assert text =~
+             "hook.pushEvent(REQUEST_EVENT, { instance: instanceOf(el, 'request'), name, payload })"
+
+    assert text =~ "declared(el, REQUESTS_ATTRIBUTE).includes(name)"
+    assert text =~ "is not declared in requests by this component"
+
+    # onAnswer keeps its own instance's answers to its name, and answers its own removal.
+    assert text =~ "export function onAnswer(hook, name, callback)"
+    assert text =~ "hook.handleEvent(ANSWER_EVENT,"
+    assert text =~ "pushed.instance === instance && pushed.name === name"
+    assert text =~ "callback(pushed.answer)"
+    assert text =~ "return () => hook.removeHandleEvent(ref);"
+
+    # reportSize dispatches the size event, bubbling, with the ratio; a bad size throws.
+    assert text =~ "export function pixelRatio()"
+    assert text =~ "export function reportSize(el, { width, height, ratio = pixelRatio() } = {})"
+
+    assert text =~
+             "new CustomEvent(SIZE_EVENT, { detail: { width, height, ratio }, bubbles: true })"
+
+    assert text =~ "if (!positive(width) || !positive(height))"
+    assert text =~ "if (!positive(ratio)) throw new TypeError"
+    assert text =~ "Number.isFinite(value) && value > 0"
   end
 
   @tag verifies: "client-package"

@@ -31,10 +31,12 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
 | `instance` | the instance's id ([macaw_compose 01](https://github.com/dcoai/macaw/blob/main/spec/01-vocabulary.md#vocab-structure)), a non-empty string of letters, digits, `-` and `_` | required |
 | `size` | `{width, height}` in CSS pixels, positive numbers: the measured container, or the placement's declared size until the first measurement | required |
 | `measured` | whether `size` was measured | `false` |
+| `ratio` | the display's pixel ratio, how many device pixels a CSS pixel holds where the instance is shown, a positive number (§8.5) | `1` |
 | `root_font_size` | the root font size in CSS pixels, a positive number | `16` |
 | `heading_level` | the level of the component's own top headings, 1 to 6 | `2` |
 | `theme` | a `%Macaw.Layers.Theme{}` | `Macaw.Layers.Theme.default()` |
 | `preferences` | `%{zone, units, shortcuts}`: a time zone name, one of `Macaw.Data.Quantity.systems/0`, and which page shortcuts are on with their keys | `%{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}}` |
+| `motion` | the viewer's motion preference, `:full` or `:reduce`, `Context.motions/0` | `:full` |
 | `now` | the holder's now, a `DateTime`, which events carry as their time | required |
 | `bindings` | the cell's resolved bindings, `%{slot => %{role => field \| [field, …]}}`: slot and role names and fields are non-empty strings, a `many` role's fields a non-empty list | `%{}` |
 | `schemas` | each bound slot's schema, `%{slot => %Macaw.Data.Schema{}}`: the schema its source describes | `%{}` |
@@ -45,6 +47,11 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
 - **`Context.heading(context, depth)`** is the heading element for a heading `depth` levels below the component's top (`0` for its top), `"h<level + depth>"`, never past `"h6"`, so a component never hard-codes a level.
 - **The binding arrives in the context.** The host computes `bindings` from the cell's binding of each slot, resolved by `Macaw.Component.Slot.resolve/3` (01 §1.3): an unbound `window` role holds the window field it reads, and an unbound optional role is absent, so a component never repeats the defaulting rule. A bad binding is a fault at its path under `[:bindings]`. **`Context.field(context, slot, role)`** answers the field bound to a role, the list of fields for a `many` role, or `nil` for a slot or role not bound. The rows keep the source's names; the component reads them by the bound field. This keeps §1 true: the binding reaches a component inside its context, and a contained component's `init/2` receives it too.
 - **The schema arrives in the context too.** The host puts each bound slot's described schema in `schemas` (on a page, the core, from the description the static pass checked the binding against), so a component heads a field in the schema's words: **`Context.label(context, slot, field)`** is the field's `label`, else its name; **`Context.unit(context, slot, field)`** its `unit` (a UCUM code), else `nil`. A slot without a schema, or a field its schema lacks, answers the name and `nil`, so a component never needs the schema to draw. A bad `schemas` is a fault under `[:schemas]`.
+- **The pixel ratio and the motion preference** (#54, for [macaw_frame 01 §9](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-contract-needs)) are the viewer's display and choice, which only the client knows:
+  - **`ratio`** comes from a hook's size report (§8.5), `1` until one carries it, and in every render without a client (socketless, neutral, print, a test). A component that counts device pixels (a chart's drawn reduction, a crosshair's columns) multiplies a CSS width by it. A ratio that is no positive number is `{[:ratio], :not_positive}`; bounding it (a chart's `[1, 4]`) is the reader's.
+  - **`motion`** is `:reduce` when the viewer asks for less motion: the page's preference state, else the browser's `prefers-reduced-motion`, which the host resolves. Under `:reduce` a value that eases on the server draws each target at once (§7.4); motion the browser plays is stopped there by the component's own `prefers-reduced-motion` rules. Another value is `{[:motion], {:unknown_motion, motion}}`.
+  - **A change of either is a change of the context `init/2` was built from:** the host initializes a contained value again from the value it replaces (§7.1), so a value keeps its state and eases on from where it stands when motion returns to `:full`, and renders a pure component again.
+  - **Gap:** `budget/3` (01 §1.4) is handed a size and never the context, so a budget counts CSS pixels, resolution `1`, until the contract hands it the ratio.
 - **`Context.id(context, local)`** is an element id unique to the instance, `"<instance>-<local>"`, `local` a non-empty string of letters, digits, `-` and `_`, else `ArgumentError`: the local part is the component's own literal, so a wrong one is the component's bug, an invariant the raises allowlist names and the kit's `:ids` check finds (#33); so two instances never share an id and an id is stable across renders (§5).
 
 ```test:context-new
@@ -57,6 +64,10 @@ bindings default to %{}, carry each slot's resolved role-to-field map, and a bad
 
 ```test:context-schemas
 schemas default to %{} and carry each slot's schema; label/3 answers a field's label or its name, unit/3 its unit or nil, also for a slot or field without one; a bad schemas map, slot name or schema is a fault at its path under schemas
+```
+
+```test:context-ratio-motion
+ratio defaults to 1 and motion to :full; a ratio that is no positive number and a motion other than the two are faults at their keys; motions/0 is the two
 ```
 
 ```test:context-helpers
@@ -170,7 +181,7 @@ a contained component's value moves through init, delivery, size and bound, and 
 
 ### 7.1 Initialized again {#components-contained-reinit}
 
-**A host initializes a contained value again when what `init/2` built it from changes:** a setting no binding carries, a bound slot's schema (a new version), or the component in the cell. The value it replaces may hold what still holds after the change (a warm layout, a cache, the drawing to show until the first delivery), so the component is handed it (as visualize's `init` with `from:`):
+**A host initializes a contained value again when what `init/2` built it from changes:** a setting no binding carries, a bound slot's schema (a new version), the context's `ratio` or `motion` (§2), or the component in the cell. The value it replaces may hold what still holds after the change (a warm layout, a cache, the drawing to show until the first delivery), so the component is handed it (as visualize's `init` with `from:`):
 
 - **`init(settings, context, from)`**, an optional callback, answers the new value, given `from`, the value it replaces. It is a transition like the others: pure, `from` an input. The component judges what in `from` still holds; a `from` it doesn't recognize, such as another component's value after a swap, starts it cold.
 - **`Macaw.Component.init(module, settings, context, from)`** calls `init/3` when the component has it, and `init/2` otherwise, so a component without it starts cold and draws at its first delivery.
@@ -201,7 +212,7 @@ tick_interval/2 answers a ticking value's interval, nil once it settles and for 
 - **A request** is `{name, payload}`: `name` one of the component's declared `requests` (01 §1.9), `payload` the hook's, as it arrived. A host passes on only a declared name; the payload is untrusted input that the value reads, and a payload it can't read is answered as such, as a value, never a raise.
 - **`request(value, request)`**, an optional callback, answers `{answer, value}`: what the host sends back to the hook, as terms, and the value after the request (arming moves it; a keyboard move may only answer).
 - **`Macaw.Component.request(module, value, request)`** answers `{:ok, {answer, value}}`, `{:error, :no_request}` for a component without `request/2`, and `{:error, {:bad_request, answer}}` for an answer that is no pair.
-- **A host applies requests** after a batch's deliveries, bound values and size, and before its tick, in the order they came. The transport, a hook's `"mw-request"` and the host's `"mw:answer"`, is [macaw_live 05 §7](https://github.com/dcoai/macaw_live/blob/main/spec/05-client.md#live-client-wire)'s until the client module carries it.
+- **A host applies requests** after a batch's deliveries, bound values and size, and before its tick, in the order they came. The transport, a hook's `"mw-request"` and the host's `"mw:answer"`, is §8.5's, carried by the client module's `request` and `onAnswer`.
 
 ```test:contained-requests
 request/3 hands a component's request/2 the name and payload and answers its answer and value; a component without request/2 is no_request, an answer that is no pair a bad_request; a pure component is refused
@@ -217,7 +228,11 @@ request/3 hands a component's request/2 the name and payload and answers its ans
 - **`clock/2` needs the tick pair:** without it nothing would ever move the ease on, so the kit finds a component with `clock/2` and without both tick callbacks (04 §2).
 - **`Macaw.Component.clock(module, value, ms)`** calls `clock/2`, and for a component without it, or without both tick callbacks, answers the value as given.
 
-The transitions keep their arguments: a clock argument to each would change four callbacks every contained component implements, and the context reaches a value at `init` alone. The clock rides beside the ticks instead, which a moving value asks for anyway. The reduced-motion preference, once the context carries it (#54), is the value's to read in its render.
+The transitions keep their arguments: a clock argument to each would change four callbacks every contained component implements, and the context reaches a value at `init` alone. The clock rides beside the ticks instead, which a moving value asks for anyway. **Under reduced motion** (`motion: :reduce`, §2) a value eases with a duration of `0`: each transition draws its target at once, as with no clock, and keeps its ease's state, so initialized again under `:full` (§7.1) it eases on from where it stands.
+
+```test:contained-reduced-motion
+a value initialized under motion :reduce draws a delivery's target at once though it has the clock, and answers no interval; initialized again under :full from it, it keeps its state and eases to the next delivery's target
+```
 
 ```test:contained-easing
 a value given the clock eases to a delivery's target from the clock's ms, draws each tick's frame at its ms and answers an interval while it eases, then draws the target and answers nil; equal values at equal ms are equal; given no clock it draws the target at once; clock/3 answers the value as given for a component without clock/2 or the tick pair
@@ -262,12 +277,13 @@ Both are always present, `[]` when nothing is declared, so a component that decl
 
 **A hook that emits events** (§8.3) also needs its instance and its event names. `Client.attributes(declarations, context)` is `attributes/1`'s two, then:
 - **`data-mw-instance`** (`instance_attribute/0`): the context's instance id;
-- **`data-mw-events`** (`events_attribute/0`): the `events` names, in declared order, a JSON list.
+- **`data-mw-events`** (`events_attribute/0`): the `events` names, in declared order, a JSON list;
+- **`data-mw-requests`** (`requests_attribute/0`): the `requests` names (01 §1.9), in declared order, a JSON list, which the client module's `request` and `onAnswer` read (§8.5).
 
 `attributes/1` stays as it is, for a hook that only announces or uses the bus.
 
 ```test:client-attributes
-the attributes are rendered from the declarations: exactly the declared announcement names and local keys, escaped and read back, and empty lists when nothing is declared; attributes/2 adds the context's instance and the declared events in order
+the attributes are rendered from the declarations: exactly the declared announcement names and local keys, escaped and read back, and empty lists when nothing is declared; attributes/2 adds the context's instance, the declared events and the declared requests, each in order
 ```
 
 ### 8.2 The shared client module {#components-client-module}
@@ -279,7 +295,7 @@ The package ships **one ES module implementing both for hooks**, `Client.module_
   plug Plug.Static, at: "/", from: {:macaw_component, "priv/static"}, only: ~w(macaw_component)
   ```
 
-- **Imported** by a hook from `Client.module_url/0`, `"/macaw_component/client.js"`: `import { announce, bus, emit } from "/macaw_component/client.js"` (01 §1.8). A page holds one instance of it however many hooks import it.
+- **Imported** by a hook from `Client.module_url/0`, `"/macaw_component/client.js"`: `import { announce, bus, emit, request, onAnswer, reportSize } from "/macaw_component/client.js"` (01 §1.8). A page holds one instance of it however many hooks import it.
 
 **Its exports:**
 - **`findAnnouncer()`** answers `{polite, assertive}`, the two regions, found by their ids. On a page without them, the first call creates them at the end of the body (`aria-live` of their politeness, `aria-atomic="true"`, visually hidden through the CSSOM, never a `style` attribute, §5) and becomes **their announcer**: it alone listens for the announce event. Where the regions were found, their creator announces (`macaw_live`, or the hook that made them), so a page has one queue.
@@ -292,7 +308,8 @@ The package ships **one ES module implementing both for hooks**, `Client.module_
   - **`subscribe(el, key, callback)`** answers the function that unsubscribes;
   - each **refuses** a key `el`'s component doesn't declare in `local` (§8.1) by throwing an `Error` naming it, and nothing is delivered then: an undeclared key is the hook's bug, surfaced where it is made.
 - **`emit(hook, name, {value, identity})`** sends an event the hook works out in the browser, such as a brush's range, on §8.3's wire: `hook.pushEvent("mw-event", {mw: json})`, where `json` is the payload a rendered `Client.event/3` carries, `{"instance", "name"}` with `"value"` and `"identity"` when given. The instance and the declared events are read from the nearest element carrying `attributes/2`'s attributes (§8.1). A `Date` is written as its ISO 8601 spelling in UTC (`toISOString`), as `Client.event/3` writes a `DateTime`. It **refuses** a name the component doesn't declare in `events`, and an element with no instance, by throwing an `Error` naming it; nothing is sent then.
-- **`names`**, the fixed names above, frozen, the ones `Macaw.Component.Client` answers.
+- **`request`, `onAnswer`, `pixelRatio` and `reportSize`**, a hook's requests and size reports (§8.5).
+- **`names`**, the fixed names above and §8.5's, frozen, the ones `Macaw.Component.Client` answers.
 
 **Values pass through uninspected** (macaw#188). The bus checks keys, never values: a `local` key's type is its domain type (01 §1.5), and how a value of a local type is written on the client (a time as epoch milliseconds, a window as a pair) is **that component's adapter**, agreed between the components sharing the key's name. The bus neither encodes nor validates it.
 
@@ -304,7 +321,7 @@ the module is at its path in the package's priv/static, served at its url, holds
 the package's files include priv, so the module ships on Hex
 ```
 
-**Gap:** the module's behavior in a browser (finding and creating the regions, queuing, merging, rate-limiting, dropping, the bus's delivery and refusals, and `emit`'s payload and refusals) is **untested** until the example app's keyboard and axe-core CI exists ([macaw_compose 10 §4](https://github.com/dcoai/macaw/blob/main/spec/10-web.md#web-a11y)). The tests here read the module as text: its place, its names and the presence of its refusals.
+**Gap:** the module's behavior in a browser (finding and creating the regions, queuing, merging, rate-limiting, dropping, the bus's delivery and refusals, `emit`'s payload and refusals, and §8.5's requests, answers and size reports) is **untested** until the example app's keyboard and axe-core CI exists ([macaw_compose 10 §4](https://github.com/dcoai/macaw/blob/main/spec/10-web.md#web-a11y)). The tests here read the module as text: its place, its names and the presence of its refusals.
 
 ### 8.3 The event wire {#components-client-events}
 
@@ -334,4 +351,16 @@ event/3 answers phx-click mw-event and a JSON phx-value-mw in live and socketles
 
 ```test:client-links
 link/3 answers the builder's href for the event's terms in socketless, and nil in live, neutral and print and with no builder; Context.new/1 refuses a link that isn't a function of one argument; a builder answering neither a string nor nil is a wrong call
+```
+
+### 8.5 Requests and size reports from a hook {#components-client-requests}
+
+**A hook asks its contained value, and reports what it measured, through the client module** (#54, for [macaw_live 05 §7](https://github.com/dcoai/macaw_live/blob/main/spec/05-client.md#live-client-wire) and [macaw_frame 11 §5.6](https://github.com/dcoai/macaw_frame/blob/main/spec/11-accessibility.md#a11y-hook)), so every host reads one wire. The names are `Macaw.Component.Client`'s: `request_event/0`, `"mw-request"`; `answer_event/0`, `"mw:answer"`; `size_event/0`, `"macaw:size"`; and `requests_attribute/0`, `"data-mw-requests"` (§8.1).
+
+- **`request(hook, name, payload)`** sends `hook.pushEvent("mw-request", {instance, name, payload})`, the instance read from the nearest `data-mw-instance` and `payload` as given, `null` when absent. It takes the hook, as `emit` does, since a hook alone can push. A name the component doesn't declare in `requests` (by the nearest `data-mw-requests`), and an element with no instance, throw an `Error` naming it; nothing is sent. The host reads the params as untrusted input and passes a declared name's request to the value's `request/2` (§7.3).
+- **The answer:** the host pushes `"mw:answer"` with `{instance, name, answer}`, the value's answer as JSON has it. **`onAnswer(hook, name, callback)`** calls `callback(answer)` for each one whose instance is the hook's and whose name is `name`: LiveView hands a pushed event to every hook handling it, so the instance tells one hook's answers apart. It answers the function that stops listening. An undeclared name throws, as `request` does.
+- **`reportSize(el, {width, height, ratio})`** dispatches `"macaw:size"` on `el`, bubbling, with detail `{width, height, ratio}`: the size the hook measured for its instance, in CSS pixels, and the display's pixel ratio, **`pixelRatio()`** when not given, `window.devicePixelRatio` where it is a positive finite number and `1` otherwise. A width, height or ratio that is no positive finite number throws a `TypeError`, and nothing is dispatched. The host takes the report for the instance of the nearest `data-mw-instance` in place of its own measurement of that instance, sets the context's `size`, `measured: true` and `ratio` (§2), and reads it as untrusted input.
+
+```test:client-requests
+the module exports request, onAnswer, pixelRatio and reportSize; request pushes mw-request with the instance, name and payload and refuses an undeclared request; onAnswer takes mw:answer for its instance and name and answers the function that stops; reportSize dispatches macaw:size bubbling with the ratio and refuses a size that is no positive number; the names are Client's
 ```

@@ -1,8 +1,9 @@
 defmodule Macaw.Component.Client do
   @moduledoc """
   The client protocols every adopter shares (spec/02 §8): the announcer's two regions, the
-  announce event, the client bus, and the event wire (§8.3). Each is found, not created per component, so
-  components share one announcer and one bus on any page.
+  announce event, the client bus, the event wire (§8.3), and a hook's requests and size
+  reports (§8.5). Each is found, not created per component, so components share one
+  announcer and one bus on any page.
 
   The package ships a module implementing both for hooks, `module_path/0`, which a host
   serves and a hook imports at `module_url/0`. What a component declares reaches it as the
@@ -40,6 +41,31 @@ defmodule Macaw.Component.Client do
   @spec events_attribute() :: String.t()
   def events_attribute, do: "data-mw-events"
 
+  @doc "The attribute carrying the request names a component declares (`requests`)."
+  @spec requests_attribute() :: String.t()
+  def requests_attribute, do: "data-mw-requests"
+
+  @doc """
+  The LiveView event a hook asks its contained value through (spec/02 §8.5), its params
+  `%{"instance" => id, "name" => name, "payload" => payload}`.
+  """
+  @spec request_event() :: String.t()
+  def request_event, do: "mw-request"
+
+  @doc """
+  The event a host pushes a request's answer to the page as (spec/02 §8.5), its payload
+  `%{instance: id, name: name, answer: answer}`.
+  """
+  @spec answer_event() :: String.t()
+  def answer_event, do: "mw:answer"
+
+  @doc """
+  The DOM event a hook dispatches to report its instance's measured size (spec/02 §8.5),
+  bubbling, with detail `{width, height, ratio}`.
+  """
+  @spec size_event() :: String.t()
+  def size_event, do: "macaw:size"
+
   @doc "The shared client module's file in this package, relative to its root."
   @spec module_path() :: String.t()
   def module_path, do: "priv/static/macaw_component/client.js"
@@ -72,20 +98,29 @@ defmodule Macaw.Component.Client do
 
   @doc """
   The data attributes a component's hook reads (spec/02 §8.1): `attributes/1`'s two, then
-  the context's instance as `data-mw-instance` and the declared `events`, in declared
-  order, as a JSON list in `data-mw-events`. The client module's `emit` reads the last two
-  to send an event its hook works out in the browser (§8.2).
+  the context's instance as `data-mw-instance`, the declared `events`, in declared order,
+  as a JSON list in `data-mw-events`, and the declared `requests`, in declared order, as a
+  JSON list in `data-mw-requests`. The client module's `emit` reads the instance and the
+  events to send an event its hook works out in the browser (§8.2), and its `request` and
+  `onAnswer` the instance and the requests (§8.5).
 
       iex> {:ok, d} = Macaw.Component.Declarations.new([events: ["brush"]], nil)
       iex> attrs = [instance: "status-chart", size: {640, 400}, now: ~U[2026-11-10 12:00:00Z]]
       iex> {:ok, context} = Macaw.Component.Context.new([mode: :live] ++ attrs)
       iex> Macaw.Component.Client.attributes(d, context)
-      [{"data-mw-announces", "[]"}, {"data-mw-local", "[]"}, {"data-mw-instance", "status-chart"}, {"data-mw-events", ~s(["brush"])}]
+      [{"data-mw-announces", "[]"}, {"data-mw-local", "[]"}, {"data-mw-instance", "status-chart"}, {"data-mw-events", ~s(["brush"])}, {"data-mw-requests", "[]"}]
   """
   @spec attributes(Declarations.t(), Context.t()) :: [{String.t(), String.t()}, ...]
-  def attributes(%Declarations{events: events} = declarations, %Context{instance: instance}) do
+  def attributes(
+        %Declarations{events: events, requests: requests} = declarations,
+        %Context{instance: instance}
+      ) do
     attributes(declarations) ++
-      [{instance_attribute(), instance}, {events_attribute(), JSON.encode!(events)}]
+      [
+        {instance_attribute(), instance},
+        {events_attribute(), JSON.encode!(events)},
+        {requests_attribute(), JSON.encode!(requests)}
+      ]
   end
 
   @doc "The one LiveView event every component's events arrive as (spec/02 §8.3)."

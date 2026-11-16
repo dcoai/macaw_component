@@ -116,6 +116,28 @@ defmodule Macaw.Component.ContainedTest do
     assert Component.clock(Broken.Ticks, %{steps: 0}, 5) == %{steps: 0}
   end
 
+  @tag verifies: "contained-reduced-motion"
+  test "contained-reduced-motion: under reduce a value draws its target at once, and eases on under full" do
+    {:ok, reduce} =
+      Context.new(mode: :live, instance: "c1", size: {640, 400}, now: @now, motion: :reduce)
+
+    reduced = Component.init(Honest.Glide, %{}, reduce)
+    clocked = Component.clock(Honest.Glide, reduced, 1_000)
+    drawn = Component.delivery(Honest.Glide, clocked, "rows", @rows)
+    assert {drawn.shown, drawn.target, drawn.started} == {10, 10, nil}
+    assert Component.tick_interval(Honest.Glide, drawn) == {:ok, nil}
+
+    # Initialized again under full motion from it: its state kept, the next target eased.
+    full = Component.init(Honest.Glide, %{}, context(), drawn)
+    assert {full.shown, full.target, full.motion} == {10, 10, :full}
+    full = Component.clock(Honest.Glide, full, 2_000)
+    easing = Component.delivery(Honest.Glide, full, "rows", Delivery.new!([%{n: 1}, %{n: 2}]))
+    assert {easing.shown, easing.target, easing.started} == {10, 2, 2_000}
+    assert Component.tick_interval(Honest.Glide, easing) == {:ok, 16}
+    half = Component.tick(Honest.Glide, easing, 2_000 + div(Honest.Glide.duration(), 2))
+    assert half.shown == 6
+  end
+
   @tag verifies: "contained-crossing"
   test "contained-crossing: the value crosses whole, its binaries by reference" do
     scene = fn bytes ->

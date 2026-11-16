@@ -66,7 +66,8 @@ defmodule Macaw.Component.ConformanceTest do
                :budget,
                :order,
                :contained,
-               :bindings
+               :bindings,
+               :context
              ]
 
     assert Conformance.check_sets() == [:visual]
@@ -312,6 +313,37 @@ defmodule Macaw.Component.ConformanceTest do
     fixtures = [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]
     assert Conformance.check(:contained, Honest.Glide, fixtures: fixtures, now: @now) == []
     assert Conformance.check(Honest.Glide, fixtures: fixtures, now: @now) == []
+  end
+
+  @tag verifies: "kit-context"
+  test "kit-context: renders under ratio 2 and reduced motion, a carried value, and the hook's attributes" do
+    reduce = {:motion, :reduce}
+    ratio = {:ratio, 2}
+
+    assert {:blank_under, reduce} in whats(broken("blank_reduced", :context))
+    refute Enum.any?(whats(broken("blank_reduced", :context)), &match?({_, ^ratio}, &1))
+    assert Enum.uniq(whats(broken("unstable_ratio", :context))) == [{:unstable_under, ratio}]
+
+    # A contained value carried impurely into either context.
+    carried =
+      Conformance.check(:context, Broken.Callbacks,
+        fixtures: [%{settings: %{"flaw" => "init"}}],
+        now: @now
+      )
+
+    assert whats(carried) == [{:impure_carry, ratio}, {:impure_carry, reduce}]
+
+    for finding <- carried,
+        do: assert(Conformance.format(finding) =~ ~r/\Acontext \(fixture 1\): \S/)
+
+    # The attributes a hook reads: declared requests, the context's instance.
+    assert {:undeclared_request, "ghost"} in whats(broken("undeclared_request", :declarations))
+    assert {:foreign_instance, "other"} in whats(broken("foreign_instance", :declarations))
+    assert {:bad_requests_attribute, "arm"} in whats(broken("bad_requests", :declarations))
+    assert broken("none", :context) == []
+
+    for {component, opts} <- @honest,
+        do: assert(Conformance.check(:context, component, opts) == [])
   end
 
   @tag verifies: "kit-fixtures"

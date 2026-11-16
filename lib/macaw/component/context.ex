@@ -1,8 +1,13 @@
 defmodule Macaw.Component.Context do
   @moduledoc """
-  The context a component renders in (spec/02 §2): its mode, instance, size, root font
-  size, heading level, theme, the viewer's preferences, the holder's now, the cell's
-  resolved bindings, and each bound slot's schema.
+  The context a component renders in (spec/02 §2): its mode, instance, size, the
+  display's pixel ratio, root font size, heading level, theme, the viewer's preferences
+  and motion preference, the holder's now, the cell's resolved bindings, and each bound
+  slot's schema.
+
+  `ratio` is how many device pixels a CSS pixel holds where the instance is shown, `1`
+  until a hook's size report says otherwise; `motion` is `:reduce` when the viewer asks
+  for less motion, so a value that eases on the server draws its targets at once.
 
   The host computes it: on a page the core, elsewhere the adopter. The component never
   knows which, and never reads a clock: `now` is the holder's. `bindings` is
@@ -33,16 +38,19 @@ defmodule Macaw.Component.Context do
     :instance,
     :size,
     :measured,
+    :ratio,
     :root_font_size,
     :heading_level,
     :theme,
     :preferences,
+    :motion,
     :now,
     :bindings,
     :schemas,
     :link
   ]
   @required [:mode, :instance, :size, :now]
+  @motions [:full, :reduce]
   @local ~r/\A[A-Za-z0-9_-]+\z/
 
   @enforce_keys @required
@@ -50,29 +58,40 @@ defmodule Macaw.Component.Context do
             instance: nil,
             size: nil,
             measured: false,
+            ratio: 1,
             root_font_size: 16,
             heading_level: 2,
             theme: nil,
             preferences: %{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}},
+            motion: :full,
             now: nil,
             bindings: %{},
             schemas: %{},
             link: nil
+
+  @typedoc "The viewer's motion preference (spec/02 §2): full motion, or reduced."
+  @type motion :: :full | :reduce
 
   @type t :: %__MODULE__{
           mode: Mode.t(),
           instance: String.t(),
           size: {number(), number()},
           measured: boolean(),
+          ratio: number(),
           root_font_size: number(),
           heading_level: 1..6,
           theme: Theme.t(),
           preferences: %{zone: String.t(), units: atom(), shortcuts: map()},
+          motion: motion(),
           now: DateTime.t(),
           bindings: %{String.t() => %{String.t() => String.t() | [String.t(), ...]}},
           schemas: %{String.t() => Schema.t()},
           link: (Macaw.Component.Client.link_event() -> String.t() | nil) | nil
         }
+
+  @doc "The motion preferences, `:full` then `:reduce` (spec/02 §2)."
+  @spec motions() :: [motion(), ...]
+  def motions, do: @motions
 
   @doc "The fields, in the order of spec/02 §2's table."
   @spec fields() :: [atom(), ...]
@@ -87,7 +106,9 @@ defmodule Macaw.Component.Context do
   string nor a non-empty list of them. A bad `schemas` is a fault under `[:schemas]`:
   `:not_a_map`, `:bad_name` for a slot, `:not_a_schema` for a value that is no
   `%Macaw.Data.Schema{}`. A `link` that is neither `nil` nor a function of one argument is
-  `{[:link], :not_a_function}`.
+  `{[:link], :not_a_function}`. A `ratio` that is no positive number is
+  `{[:ratio], :not_positive}`, and a `motion` other than `:full` or `:reduce`
+  `{[:motion], {:unknown_motion, motion}}`.
   """
   @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Component.fault(), ...]}
   def new(attrs) when is_list(attrs) or is_map(attrs) do
@@ -135,6 +156,8 @@ defmodule Macaw.Component.Context do
 
   defp fault(:size, {w, h}) when is_number(w) and is_number(h) and w > 0 and h > 0, do: nil
   defp fault(:size, _size), do: :not_a_size
+  defp fault(:ratio, r), do: if(is_number(r) and r > 0, do: nil, else: :not_positive)
+  defp fault(:motion, m), do: if(m in @motions, do: nil, else: {:unknown_motion, m})
   defp fault(:measured, m), do: if(is_boolean(m), do: nil, else: :not_a_boolean)
 
   defp fault(:root_font_size, s),

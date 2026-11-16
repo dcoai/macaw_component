@@ -25,6 +25,8 @@ if Code.ensure_loaded?(LazyHTML) do
     @named_tags ~w(button select textarea)
     @named_roles ~w(button link checkbox switch tab slider menuitem option radio)
     @budget_sizes [{320, 200}, {640, 400}, {1280, 800}]
+    # The contexts the :context check renders in besides the default (spec/02 §2).
+    @context_probes [ratio: 2, motion: :reduce]
 
     @doc false
     @spec run(atom(), module(), keyword()) :: [{atom(), term()}]
@@ -156,6 +158,29 @@ if Code.ensure_loaded?(LazyHTML) do
           do: {{fixture.name, nil, nil}, reason}
     end
 
+    # :context — every fixture renders under a pixel ratio of 2 and under reduced motion,
+    # the same twice, and a contained value initialized again into either context from
+    # the value it replaces renders (spec/02 §2, §7.1).
+    defp what(:context, module, opts) do
+      rendered =
+        for probe <- @context_probes,
+            again = Map.new(Render.each(module, opts, [:live], [probe])),
+            {where, tree} <- Render.each(module, opts, [:live], [probe]),
+            reason <- context_rule(tree, Map.fetch!(again, where), probe),
+            do: {where, reason}
+
+      carried =
+        for fixture <- Keyword.fetch!(opts, :fixtures),
+            {:ok, settings, %{isolation: :contained} = declarations} <- [
+              Render.setup(module, fixture)
+            ],
+            probe <- @context_probes,
+            reason <- carried(module, {fixture, settings, declarations}, opts, probe),
+            do: {{fixture.name, nil, nil}, reason}
+
+      rendered ++ carried
+    end
+
     # :bindings — a fixture's bound fields renamed render the same, once names are restored.
     defp what(:bindings, module, opts) do
       {:ok, info} = Component.info(module)
@@ -260,11 +285,43 @@ if Code.ensure_loaded?(LazyHTML) do
           context = Render.context(opts, fixture, mode: mode),
           assigns = Render.assigns(module, fixture, settings, declarations, context),
           element <- Html.elements(Render.render(module, kind, assigns)),
-          text = Html.attr(element, Client.event_attribute()),
-          text != nil,
-          what <- wire(text, declarations, context.instance),
+          what <- element_wires(element, declarations, context.instance),
           uniq: true,
           do: {{fixture.name, kind, mode}, what}
+    end
+
+    # An element's event wire, and the instance and requests a hook reads from it
+    # (spec/02 §8.1, §8.5): the context's instance, and declared requests only.
+    defp element_wires(element, declarations, instance) do
+      event =
+        case Html.attr(element, Client.event_attribute()) do
+          nil -> []
+          text -> wire(text, declarations, instance)
+        end
+
+      foreign =
+        case Html.attr(element, Client.instance_attribute()) do
+          id when id in [nil, instance] -> []
+          id -> [{:foreign_instance, id}]
+        end
+
+      requests =
+        case Html.attr(element, Client.requests_attribute()) do
+          nil -> []
+          text -> requests_rule(text, declarations)
+        end
+
+      event ++ foreign ++ requests
+    end
+
+    defp requests_rule(text, declarations) do
+      case JSON.decode(text) do
+        {:ok, names} when is_list(names) ->
+          for name <- names, name not in declarations.requests, do: {:undeclared_request, name}
+
+        _other ->
+          [{:bad_requests_attribute, text}]
+      end
     end
 
     defp wire(text, declarations, instance) do
@@ -774,6 +831,28 @@ if Code.ensure_loaded?(LazyHTML) do
     end
 
     defp untokened(node), do: node
+
+    # -- context --------------------------------------------------------------------------
+
+    # A render under another ratio or motion reads, and is the same for the same assigns.
+    defp context_rule(tree, again, probe) do
+      blank = if readable?(tree), do: [], else: [{:blank_under, probe}]
+      blank ++ if(tree == again, do: [], else: [{:unstable_under, probe}])
+    end
+
+    # A host whose context's ratio or motion changes initializes the value again from the
+    # one it replaces (spec/02 §7.1): it renders, equal for equal inputs.
+    defp carried(module, {fixture, settings, declarations}, opts, probe) do
+      {:ok, info} = Component.info(module)
+      from = Render.value(module, fixture, settings, Render.context(opts, fixture))
+      context = Render.context(opts, fixture, [probe])
+      again = Component.init(module, settings, context, from)
+      draw(module, info, context, settings, declarations, again)
+
+      if Component.init(module, settings, context, from) == again,
+        do: [],
+        else: [{:impure_carry, probe}]
+    end
 
     # -- contained ------------------------------------------------------------------------
 

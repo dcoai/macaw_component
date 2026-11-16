@@ -45,7 +45,8 @@ if Code.ensure_loaded?(LazyHTML) do
       :budget,
       :order,
       :contained,
-      :bindings
+      :bindings,
+      :context
     ]
 
     # Check sets by name, in order: `{set, checks}`.
@@ -61,7 +62,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
         iex> Macaw.Component.Conformance.checks()
         [:declarations, :kinds, :modes, :delivery, :headings, :names, :keyboard, :colors, :ids,
-         :drawn, :budget, :order, :contained, :bindings]
+         :drawn, :budget, :order, :contained, :bindings, :context]
     """
     @spec checks() :: [atom(), ...]
     def checks, do: @checks

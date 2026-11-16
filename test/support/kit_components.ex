@@ -204,7 +204,8 @@ defmodule Macaw.Component.Test.Broken do
             fixed_heading top_h3 img_no_alt unnamed_button bad_state dangling_reference
             unnamed_svg positive_tabindex composite_two_stops literal_fill bad_cue
             duplicate_id unstable_id unprefixed_id blank_drawn bad_budget bad_order
-            bad_action wire_everywhere undeclared_wire foreign_wire bad_wire)
+            bad_action wire_everywhere undeclared_wire foreign_wire bad_wire blank_reduced
+            unstable_ratio undeclared_request foreign_instance bad_requests)
 
   def flaws, do: @flaws
 
@@ -275,6 +276,9 @@ defmodule Macaw.Component.Test.Broken do
       {_kind, "empty"} ->
         ""
 
+      {_kind, "blank_reduced"} when ctx.motion == :reduce ->
+        ""
+
       {:content, "top_h3"} ->
         ~s(<#{Context.heading(ctx, 1)}>Title</#{Context.heading(ctx, 1)}><p>Text</p>)
 
@@ -310,6 +314,20 @@ defmodule Macaw.Component.Test.Broken do
     do:
       ~s(<button type="button"#{Kit.wire(Client.event(%{ctx | instance: "other"}, "pick"))}>Go</button>)
 
+  defp extra("blank_reduced", _ctx), do: ""
+
+  defp extra("unstable_ratio", %{ratio: 1}), do: ""
+
+  defp extra("unstable_ratio", _ctx),
+    do: ~s(<p>Drawn #{System.unique_integer([:positive])}</p>)
+
+  defp extra("undeclared_request", ctx),
+    do: ~s(<div data-mw-instance="#{ctx.instance}" data-mw-requests='["ghost"]'></div>)
+
+  defp extra("foreign_instance", _ctx),
+    do: ~s(<div data-mw-instance="other" data-mw-requests="[]"></div>)
+
+  defp extra("bad_requests", _ctx), do: ~s(<div data-mw-requests="arm"></div>)
   defp extra("bad_wire", _ctx), do: ~s(<button type="button" phx-value-mw="nope">Go</button>)
   defp extra("hook_everywhere", _ctx), do: ~s(<div phx-hook="Chart"></div>)
   defp extra("script_everywhere", _ctx), do: ~s(<script src="/app.js"></script>)
@@ -595,8 +613,9 @@ end
 defmodule Macaw.Component.Test.Honest.Glide do
   @moduledoc false
   # A contained component with every optional callback (spec/02 §7.1–§7.4): it eases the
-  # count of rows it shows to each delivery's count on the easing clock, carries its count
-  # across a re-initialization, and answers its hook's "arm" and "key" requests.
+  # count of rows it shows to each delivery's count on the easing clock, at once under
+  # reduced motion (spec/02 §2), carries its count across a re-initialization, and
+  # answers its hook's "arm" and "key" requests.
   use Macaw.Component, name: "test.honest.glide", kinds: [:content]
   alias Macaw.Component.Test.Kit
   alias Macaw.Data.Delivery
@@ -620,7 +639,8 @@ defmodule Macaw.Component.Test.Honest.Glide do
       started: nil,
       ms: nil,
       armed: false,
-      size: context.size
+      size: context.size,
+      motion: context.motion
     }
 
   @impl true
@@ -633,9 +653,10 @@ defmodule Macaw.Component.Test.Honest.Glide do
   def delivery(value, _slot, delivery) do
     count = delivery |> Delivery.rows() |> elem(1) |> length()
 
-    case value.ms do
-      nil -> %{value | target: count, shown: count, started: nil}
-      ms -> %{value | target: count, from: value.shown, started: ms}
+    case value do
+      %{ms: nil} -> %{value | target: count, shown: count, started: nil}
+      %{motion: :reduce} -> %{value | target: count, shown: count, started: nil}
+      %{ms: ms} -> %{value | target: count, from: value.shown, started: ms}
     end
   end
 
