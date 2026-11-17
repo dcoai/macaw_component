@@ -726,4 +726,39 @@ defmodule Macaw.Component.ConformanceTest do
                now: @now
              )
   end
+
+  @tag verifies: "kit-bindings-order"
+  test "kit-bindings-order: a component that orders twelve bound fields by name passes the bindings check; one that ignores a binding still fails" do
+    values = for c <- ?a..?l, do: <<c>>
+    row = fn i -> Map.new([{"name", "p#{i}"} | Enum.map(values, &{&1, i})]) end
+    points = Delivery.new!([row.(1), row.(2)])
+
+    opts = fn points, values ->
+      [
+        fixtures: [
+          %{
+            deliveries: %{"points" => points},
+            bindings: %{"points" => %{"label" => "name", "values" => values}}
+          }
+        ],
+        now: @now
+      ]
+    end
+
+    # Twelve value fields and a label: past ten, the tokens still sort as the fields do, so
+    # the caption, which lists the fields by name in one text node, reads the same.
+    assert Conformance.check(:bindings, Honest.Sorted, opts.(points, values)) == []
+
+    # Fields ordered with case folded don't sort as their tokens do; each element's
+    # children are compared as a multiset, so the columns read the same too.
+    folded = ["B", "a", "C"]
+    mixed = Delivery.new!([%{"name" => "p", "B" => 1, "a" => 2, "C" => 3}])
+    assert Conformance.check(:bindings, Honest.Sorted, opts.(mixed, folded)) == []
+
+    # One that reads its label field by name, whatever the binding says, is still found.
+    for {points, values} <- [{points, values}, {mixed, folded}] do
+      assert Conformance.check(:bindings, Broken.Sorted, opts.(points, values)) ==
+               [bindings: {{"fixture 1", :content, :live}, {:ignores_binding, "points"}}]
+    end
+  end
 end

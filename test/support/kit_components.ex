@@ -1103,3 +1103,79 @@ defmodule Macaw.Component.Test.Broken.Segments do
 
   defp carried(_flaw, instance), do: Strip.stream(instance, @drawing)
 end
+
+defmodule Macaw.Component.Test.Honest.Sorted do
+  @moduledoc false
+  # As Honest.Bound, but it orders its value fields by name (#73): its caption lists them
+  # in one text node by name, and its columns by name with case folded, as a person reads.
+  use Macaw.Component, name: "test.honest.sorted", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Kit}
+  alias Macaw.Data.Delivery
+
+  @impl true
+  def declarations(_settings),
+    do:
+      {:ok,
+       slots: %{
+         "points" => %{
+           requires: %{"label" => %{type: :category}, "values" => %{type: :number, many: true}}
+         }
+       }}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: deliveries} = assigns) do
+    label = Context.field(ctx, "points", "label")
+    values = Context.field(ctx, "points", "values")
+    fields = [label | Enum.sort_by(values, &String.downcase/1)]
+    rows = deliveries |> Map.fetch!("points") |> Delivery.named_rows!()
+
+    Kit.drawn_or(assigns, Macaw.Component.Test.Sorted.table(values |> Enum.sort(), fields, rows))
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+end
+
+defmodule Macaw.Component.Test.Broken.Sorted do
+  @moduledoc false
+  # As Honest.Sorted, but its label column reads the field "name" whatever the binding says.
+  use Macaw.Component, name: "test.broken.sorted", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Kit}
+  alias Macaw.Data.Delivery
+
+  @impl true
+  def declarations(_settings),
+    do:
+      {:ok,
+       slots: %{
+         "points" => %{
+           requires: %{"label" => %{type: :category}, "values" => %{type: :number, many: true}}
+         }
+       }}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: deliveries} = assigns) do
+    values = Context.field(ctx, "points", "values")
+    fields = ["name" | Enum.sort_by(values, &String.downcase/1)]
+    rows = deliveries |> Map.fetch!("points") |> Delivery.named_rows!()
+
+    Kit.drawn_or(assigns, Macaw.Component.Test.Sorted.table(values |> Enum.sort(), fields, rows))
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+end
+
+defmodule Macaw.Component.Test.Sorted do
+  @moduledoc false
+  # The table Honest.Sorted and Broken.Sorted draw: a caption naming the value fields in
+  # one text node, a header per field, and a row of cells per row.
+  alias Macaw.Data.Table
+
+  def table(named, fields, rows) do
+    ~s(<table><caption>Points: #{Enum.join(named, ", ")}</caption><thead><tr>) <>
+      Enum.map_join(fields, "", &~s(<th scope="col">#{&1}</th>)) <>
+      "</tr></thead><tbody>" <>
+      Enum.map_join(rows, "", fn row ->
+        "<tr>" <> Enum.map_join(fields, "", &"<td>#{Table.get(row, &1)}</td>") <> "</tr>"
+      end) <> "</tbody></table>"
+  end
+end

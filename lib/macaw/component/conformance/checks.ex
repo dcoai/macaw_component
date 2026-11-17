@@ -763,16 +763,24 @@ if Code.ensure_loaded?(LazyHTML) do
 
     # -- bindings -------------------------------------------------------------------------
 
-    # A fresh token for each field the fixture binds, in field order.
+    # A fresh token for each field the fixture binds, numbered in field order and padded
+    # to one width, so the tokens sort as their fields do past ten fields too (#73).
     defp binding_tokens(bindings) do
-      bindings
-      |> Map.values()
-      |> Enum.flat_map(&Map.values/1)
-      |> List.flatten()
-      |> Enum.uniq()
-      |> Enum.sort()
+      fields =
+        bindings
+        |> Map.values()
+        |> Enum.flat_map(&Map.values/1)
+        |> List.flatten()
+        |> Enum.uniq()
+        |> Enum.sort()
+
+      width = fields |> length() |> Kernel.-(1) |> max(0) |> Integer.to_string() |> byte_size()
+
+      fields
       |> Enum.with_index()
-      |> Map.new(fn {field, i} -> {field, "mwbound#{i}"} end)
+      |> Map.new(fn {field, i} ->
+        {field, "mwbound" <> String.pad_leading(Integer.to_string(i), width, "0")}
+      end)
     end
 
     # The fixture with the fields bound in `slot` renamed to their tokens, in its delivery
@@ -896,6 +904,8 @@ if Code.ensure_loaded?(LazyHTML) do
 
     # A live render's markup, its tokens mapped back to their fields, read as a tree. A
     # drawn token follows the rows, so renaming changes it: its value is not compared.
+    # Each element's children are compared as a multiset, never by their order, so a
+    # component that orders what it draws by field name reads the same renamed (#73).
     defp live(module, kind, fixture, settings, declarations, opts, tokens) do
       context = Render.context(opts, fixture)
       assigns = Render.assigns(module, fixture, settings, declarations, context)
@@ -907,7 +917,15 @@ if Code.ensure_loaded?(LazyHTML) do
       |> restore(back)
       |> Html.parse()
       |> untokened()
+      |> unordered()
     end
+
+    defp unordered(nodes) when is_list(nodes), do: nodes |> Enum.map(&unordered/1) |> Enum.sort()
+
+    defp unordered({tag, attrs, children}) when is_binary(tag),
+      do: {tag, attrs, unordered(children)}
+
+    defp unordered(node), do: node
 
     defp restore(markup, back) when map_size(back) == 0, do: markup
     defp restore(markup, back), do: String.replace(markup, Map.keys(back), &Map.fetch!(back, &1))
