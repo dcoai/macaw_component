@@ -16,17 +16,17 @@
 - **`macaw_data`**: the parameter shape, the schema a slot's requirements are checked against, deliveries and the interaction event ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md)).
 - **`phoenix_html`**: the safe-markup protocol a render answers in, so a component writes HEEx or plain safe iodata alike. Not Phoenix and not LiveView: a component that uses `~H` brings `phoenix_live_view` itself.
 - **`lazy_html`, optional**: the HTML parser the conformance kit reads renders with. It is what LiveView's own test helpers use, so a component author testing with LiveView already has it; the kit compiles only when it is present, and nothing else needs it.
-- Elixir 1.18 or newer. In dev and test only: `stream_data` and `surfex`.
+- Elixir, at the version `mix.exs` requires. In dev and test only: `stream_data` and `surfex`.
 
 ## 3. Order of work and stability {#component-order}
 
-Built as step 8.1 of the family's order of work ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)), before the core's surfaces, because visualize's visuals implement it (visualize#946) and the core's own components are written against it. Released by git tag until v0.1.1, and on Hex from v0.1.2, with the rest of the family at the owner's coordinated release (macaw#155).
+Built as step 8.1 of the family's order of work ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)), before the core's surfaces, because visualize's visuals implement it (visualize#946) and the core's own components are written against it. Released on Hex, with the rest of the family at the owner's coordinated release (macaw#155).
 
 **The contract is unstable until two implementers pass its kit:** the core's built-in table and visualize's visuals. Until then it is released at 0.x, every minor version may change it, and its documentation says so. Changes found by an implementer are proposals on dco-tek/macaw_compose.
 
 ## 4. Errors are values {#component-errors}
 
-**A failure is answered as a value, and a raise is asked for by name** (#12, dco-tek/macaw/macaw#243, from v0.8.0), as in every Macaw library ([macaw_compose 00 §4.3](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#core-errors)):
+**A failure is answered as a value, and a raise is asked for by name** (#12, dco-tek/macaw/macaw#243), as in every Macaw library ([macaw_compose 00 §4.3](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#core-errors)):
 - **Every public function that can fail on its input** (settings, a slot, a binding, a context's attrs, the kit's options) answers `{:ok, value}` or `{:error, faults}`, every fault by path, or `:ok`. The kit answers its misuse as findings ([04 §1](04-conformance.md#components-kit)).
 - **A function raises only as the `!` twin** of a value-answering function of the same name and arity (`Slot.resolve!/3` beside `resolve/3`), so a caller who wants the raise asks for it by name.
 - **Compile time is the compiler's.** `use Macaw.Component`'s options, its render clauses against its kinds, and `use Macaw.Component.Conformance`'s options are refused while the module compiles ([01 §1](01-contract.md#components-behavior)).
