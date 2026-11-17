@@ -124,8 +124,8 @@ A **check set** adds checks for a family of components. `check_sets/0` lists the
 | Check | Holds |
 |---|---|
 | `:image` | the drawing is a `role="img"` element (an `<svg role="img">` or another element), named, with a description: an `aria-describedby` naming an element of the render, or an SVG `<desc>` |
-| `:table` | a `<table>` beside it in the render, named by a `<caption>` or `aria-label`, whose header cells are `<th>` with `scope` |
-| `:tab_stop` | the render holds exactly one tab stop in live mode |
+| `:table` | a `<table>` beside it in the render, named by a `<caption>` or `aria-label`, whose header cells are `<th>` with `scope`. For an **inline** component (01 §1, 02 §5.1), which carries its data in the image's summary instead: no block element in the render, in any mode, each one `{:block_element, el}` |
+| `:tab_stop` | the render holds exactly one tab stop in live mode. For an inline component: no interactive descendant, a tab stop or interactive content (02 §5.1), in any mode, each one `{:interactive, el}` |
 | `:token` | the drawing carries `data-mw-token` in live and socketless mode; two renders of one assigns carry one token, and two fixtures with equal settings and different deliveries carry different ones (the drawn-token rule, [macaw_data 01 §8.1](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event-rules)). A fixture set with no such pair is `{:no_probe, :token}`: the set must give the check two deliveries to tell apart |
 | `:svg` | socketless, neutral and print each render an `<svg>`, and no `<canvas>` |
 

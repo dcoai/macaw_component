@@ -182,6 +182,13 @@ if Code.ensure_loaded?(LazyHTML) do
 
     defp words(:empty), do: "renders nothing"
     defp words(:canvas), do: "draws a <canvas> outside live mode"
+
+    defp words({:block_element, el}),
+      do: "#{el} is no phrasing content, so the inline component breaks the line it sits in"
+
+    defp words({:interactive, el}),
+      do: "#{el} is interactive inside an inline component, which is read, not operated"
+
     defp words({:style_attribute, el}), do: "#{el} has a style attribute"
     defp words({:inline_script, el}), do: "#{el} is an inline script"
     defp words({:foreign_load, el, attr}), do: "#{el} loads #{attr} from another origin"

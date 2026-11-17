@@ -930,3 +930,80 @@ defmodule Macaw.Component.Test.Broken.Design do
   @impl true
   def render(:content, _assigns), do: {:safe, "<p>Design</p>"}
 end
+
+defmodule Macaw.Component.Test.Spark do
+  @moduledoc false
+  # A sparkline's render (spec/02 §5.1): a `<span>` holding a named `<svg role="img">`
+  # described by a visually hidden summary, no table and no tab stop, and a drawn token
+  # that follows the data. Its "flaw" setting breaks one phrasing rule. Test.Inline
+  # declares it inline; Test.Block renders the same markup undeclared.
+  alias Macaw.Component.{Context, Drawn, Mode}
+
+  @flaws ~w(none tab_stop button block)
+
+  def parameters, do: %{"flaw" => %{type: :category, values: @flaws, default: "none"}}
+
+  def declarations,
+    do: {:ok, slots: %{"points" => %{requires: %{"v" => %{type: :number}}}}, reading: :glance}
+
+  def render(%{drawn: drawn, context: ctx}) when drawn != :live, do: Drawn.render(drawn, ctx)
+
+  def render(%{settings: %{"flaw" => flaw}, context: ctx, deliveries: deliveries}) do
+    rows = deliveries |> Map.fetch!("points") |> Macaw.Data.Delivery.rows!()
+    values = Enum.map(rows, & &1.v)
+    summary = Context.id(ctx, "summary")
+
+    token =
+      if Mode.allows?(ctx.mode, :tokens),
+        do: ~s( data-mw-token="#{:erlang.phash2(rows)}"),
+        else: ""
+
+    stop = if flaw == "tab_stop", do: ~s( tabindex="0"), else: ""
+    button = if flaw == "button", do: ~s(<button type="button">Zoom</button>), else: ""
+    {open, close} = if flaw == "block", do: {"<div>", "</div>"}, else: {"", ""}
+
+    {:safe,
+     ~s(<span class="spark" id="#{Context.id(ctx, "spark")}">) <>
+       ~s(<svg role="img" aria-label="Values" aria-describedby="#{summary}"#{stop} viewBox="0 0 100 20"#{token}>) <>
+       Enum.map_join(Enum.with_index(values), "", fn {v, i} ->
+         ~s(<rect x="#{i * 10}" y="0" width="8" height="#{v}" fill="var\(--mw-series-1\)"></rect>)
+       end) <>
+       "</svg>" <>
+       button <>
+       open <>
+       ~s(<span class="mw-visually-hidden" id="#{summary}">#{length(values)} values, from #{List.first(values)} to #{List.last(values)}</span>) <>
+       close <> "</span>"}
+  end
+end
+
+defmodule Macaw.Component.Test.Inline do
+  @moduledoc false
+  # A sparkline declared inline: the visual set asks it for phrasing content.
+  use Macaw.Component, name: "test.inline", kinds: [:content], inline: true
+  alias Macaw.Component.Test.Spark
+
+  @impl true
+  def parameters, do: Spark.parameters()
+
+  @impl true
+  def declarations(_settings), do: Spark.declarations()
+
+  @impl true
+  def render(:content, assigns), do: Spark.render(assigns)
+end
+
+defmodule Macaw.Component.Test.Block do
+  @moduledoc false
+  # The same sparkline, not declared inline: the visual set still asks for its table.
+  use Macaw.Component, name: "test.block", kinds: [:content]
+  alias Macaw.Component.Test.Spark
+
+  @impl true
+  def parameters, do: Spark.parameters()
+
+  @impl true
+  def declarations(_settings), do: Spark.declarations()
+
+  @impl true
+  def render(:content, assigns), do: Spark.render(assigns)
+end

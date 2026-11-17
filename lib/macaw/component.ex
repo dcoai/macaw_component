@@ -13,8 +13,8 @@ defmodule Macaw.Component do
         def render(:content, _assigns), do: {:safe, ~s(<ul class="cards"></ul>)}
       end
 
-  **Static declarations** are `use`'s options (`name:`, `kinds:`, `hooks:`, `assets:`)
-  and `parameters/0`; **configured declarations** are `declarations/1`'s answer, built by
+  **Static declarations** are `use`'s options (`name:`, `kinds:`, `hooks:`, `assets:`,
+  `inline:`) and `parameters/0`; **configured declarations** are `declarations/1`'s answer, built by
   `Macaw.Component.Declarations.new/2`. The dispatch functions answer values: a
   component's bad answer is an error, never a raise. A component's own raise in `render/2`
   or a transition is its host's process's to take (spec/02 §6).
@@ -166,8 +166,9 @@ defmodule Macaw.Component do
   end
 
   @doc """
-  A component's static declarations, `%{name, kinds, hooks, assets}`, or `:error` for a
-  module that is not a component.
+  A component's static declarations, `%{name, kinds, hooks, assets, inline}`, or `:error`
+  for a module that is not a component. `inline` is whether it renders phrasing content
+  (spec/01 §1, 02 §5.1).
   """
   @spec info(module()) :: {:ok, map()} | :error
   def info(module) when is_atom(module) do

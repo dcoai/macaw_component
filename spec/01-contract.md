@@ -30,13 +30,14 @@ end
 ```
 
 **Two sorts of declaration** (macaw_compose#22, R2):
-- **Static declarations** are the module's, the same for every use: its **name**, its **kinds** (§2), its **parameters** (§1.1), its **client hooks** and its **static assets** (§1.8). The registry and a host read them without calling the component with settings: kinds to place it, parameters to validate its settings, hooks and assets to serve and import them before any page exists.
+- **Static declarations** are the module's, the same for every use: its **name**, its **kinds** (§2), whether it renders **inline**, its **parameters** (§1.1), its **client hooks** and its **static assets** (§1.8). The registry and a host read them without calling the component with settings: kinds to place it, parameters to validate its settings, hooks and assets to serve and import them before any page exists.
 - **Configured declarations** are everything else: the value of the pure function `declarations(settings)`, called with the component's validated settings when a document is validated ([macaw_compose 07](https://github.com/dcoai/macaw/blob/main/spec/07-documents.md#documents-validation-time)). A component whose behavior is fixed returns the same value for any settings; a component whose behavior is data computes it: a visualize visual's slots, events and state writes follow from its design.
 
-**`use Macaw.Component`** takes `name:` and `kinds:`, both required, and `hooks:` and `assets:`, both optional, and nothing else; a missing or unknown option is refused at compile time with an `ArgumentError` naming it. It declares the behavior, defines `__component__/0`, which answers `%{name: name, kinds: kinds, hooks: hooks, assets: assets}`, and defines overridable defaults for the optional callbacks below. The values are checked when the module compiles:
+**`use Macaw.Component`** takes `name:` and `kinds:`, both required, and `hooks:`, `assets:` and `inline:`, all optional, and nothing else; a missing or unknown option is refused at compile time with an `ArgumentError` naming it. It declares the behavior, defines `__component__/0`, which answers `%{name: name, kinds: kinds, hooks: hooks, assets: assets, inline: inline}`, and defines overridable defaults for the optional callbacks below. The values are checked when the module compiles:
 - **`name`** is the component's name in documents: a string of lower-case words (`[a-z][a-z0-9_]*`) joined by dots, so a package prefixes its components' names with its own (`visualize.visual`). Names are matched by spelling; **no atom is ever made from one**.
 - **`kinds`** is a non-empty list of distinct kinds (§2).
 - **`hooks`** and **`assets`** are §1.8's.
+- **`inline`** is `true` or `false`, `false` by default (#67): whether the component renders **phrasing content**, markup that sits inside a line of text (a sparkline in a sentence, a table cell or a stat), so a host may place it in prose. It is a static declaration, not a kind: a kind (§2) is what a cell is to its page and has its own render clause and output rules, while phrasing content is a content model any kind's output may have, and is the same for every use of the component. 02 §5.1 specifies what an inline component's render must be, and the visual check set asks it of an inline component in place of a table and a tab stop (04 §4). Anything but a boolean is refused at compile time.
 
 **The callbacks:**
 
@@ -91,6 +92,10 @@ end
 
 ```test:behavior-use
 use defines __component__/0 from its options, refuses a missing name or kinds, an unknown option, a name that is not dotted lower-case words, an empty or unknown or duplicated kind, at compile time; the optional callbacks default
+```
+
+```test:behavior-inline
+use takes inline:, false by default, and __component__/0 and info/1 answer it; an inline: that is no boolean is refused at compile time
 ```
 
 ```test:behavior-dispatch

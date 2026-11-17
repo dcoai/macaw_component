@@ -3,11 +3,30 @@ if Code.ensure_loaded?(LazyHTML) do
     @moduledoc false
     # The visual check set (spec/04 §4), for components that draw data: the drawing is a
     # named, described image with a table beside it, one tab stop, a drawn token that
-    # follows the data, and SVG, never canvas, outside live mode.
+    # follows the data, and SVG, never canvas, outside live mode. An inline component
+    # (spec/02 §5.1) carries its data in its image's summary instead of a table, and is no
+    # tab stop: `:table` and `:tab_stop` ask it for phrasing content with no interactive
+    # descendant, in every mode.
 
     alias Macaw.Component.Conformance.{Html, Render}
+    alias Macaw.Component.Mode
 
     @checks [:image, :table, :tab_stop, :token, :svg]
+
+    # HTML's phrasing elements (an inline component's render holds no other HTML element),
+    # with the elements only phrasing parents hold: a picture's or a medium's sources, a
+    # ruby's text, a select's options.
+    @phrasing ~w(a abbr area audio b bdi bdo br button canvas cite code data datalist del dfn
+                 em embed i iframe img input ins kbd label link map mark math meta meter
+                 noscript object output picture progress q ruby s samp script select slot
+                 small span strong sub sup svg template textarea time u var video wbr
+                 source track rt rp option optgroup param)
+
+    # Elements that are interactive content whatever their attributes, and the widget roles.
+    @interactive ~w(button select textarea details summary label iframe embed)
+    @widget_roles ~w(button link checkbox radio switch tab menuitem menuitemcheckbox
+                     menuitemradio option slider spinbutton textbox searchbox combobox
+                     scrollbar gridcell treeitem)
 
     @doc false
     @spec checks() :: [atom(), ...]
@@ -23,17 +42,31 @@ if Code.ensure_loaded?(LazyHTML) do
     end
 
     def run(:table, module, opts) do
-      for {where, tree} <- Render.each(module, opts, [:live]),
-          all = Html.elements(tree),
-          reason <- table_rule(all),
-          do: {where, reason}
+      if inline?(module) do
+        for {where, tree} <- Render.each(module, opts, Mode.all()),
+            element <- Html.elements(tree),
+            block?(element),
+            do: {where, {:block_element, Html.describe(element)}}
+      else
+        for {where, tree} <- Render.each(module, opts, [:live]),
+            all = Html.elements(tree),
+            reason <- table_rule(all),
+            do: {where, reason}
+      end
     end
 
     def run(:tab_stop, module, opts) do
-      for {where, tree} <- Render.each(module, opts, [:live]),
-          stops = tree |> Html.elements() |> Enum.count(&Html.tabbable?/1),
-          stops != 1,
-          do: {where, {:tab_stops, stops}}
+      if inline?(module) do
+        for {where, tree} <- Render.each(module, opts, Mode.all()),
+            element <- Html.elements(tree),
+            interactive?(element),
+            do: {where, {:interactive, Html.describe(element)}}
+      else
+        for {where, tree} <- Render.each(module, opts, [:live]),
+            stops = tree |> Html.elements() |> Enum.count(&Html.tabbable?/1),
+            stops != 1,
+            do: {where, {:tab_stops, stops}}
+      end
     end
 
     def run(:token, module, opts) do
@@ -63,6 +96,27 @@ if Code.ensure_loaded?(LazyHTML) do
     end
 
     defp images(all), do: Enum.filter(all, &(Html.attr(&1, "role") == "img"))
+
+    defp inline?(module) do
+      {:ok, info} = Macaw.Component.info(module)
+      info.inline
+    end
+
+    # An HTML element that is no phrasing content; an element inside an <svg> or a <math>
+    # is that vocabulary's own.
+    defp block?(%{tag: tag, ancestors: ancestors}),
+      do: tag not in @phrasing and "svg" not in ancestors and "math" not in ancestors
+
+    # A tab stop, or interactive content (spec/02 §5.1): focusable or operable by itself.
+    defp interactive?(%{tag: tag, attrs: attrs} = element) do
+      Html.tabbable?(element) or tag in @interactive or
+        (tag == "a" and Map.has_key?(attrs, "href")) or
+        (tag == "input" and Map.get(attrs, "type") != "hidden") or
+        (tag in ["audio", "video"] and Map.has_key?(attrs, "controls")) or
+        (tag == "img" and Map.has_key?(attrs, "usemap")) or
+        Map.has_key?(attrs, "tabindex") or Map.has_key?(attrs, "contenteditable") or
+        Map.get(attrs, "role") in @widget_roles
+    end
 
     defp image_rule(all) do
       case images(all) do

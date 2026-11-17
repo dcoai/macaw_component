@@ -3,7 +3,7 @@ defmodule Macaw.Component.VisualTest do
   use ExUnit.Case, async: true
 
   alias Macaw.Component.Conformance
-  alias Macaw.Component.Test.Chart
+  alias Macaw.Component.Test.{Block, Chart, Inline}
   alias Macaw.Data.Delivery
 
   @now ~U[2026-10-28 12:00:00Z]
@@ -18,6 +18,14 @@ defmodule Macaw.Component.VisualTest do
   defp visual(flaw),
     do:
       Conformance.check(Chart,
+        fixtures: fixtures(%{"flaw" => flaw}),
+        check_sets: [:visual],
+        now: @now
+      )
+
+  defp visual(component, flaw),
+    do:
+      Conformance.check(component,
         fixtures: fixtures(%{"flaw" => flaw}),
         check_sets: [:visual],
         now: @now
@@ -52,5 +60,47 @@ defmodule Macaw.Component.VisualTest do
 
     assert Conformance.check(:token, Chart, fixtures: one, now: @now) ==
              [token: {{"fixture 1", nil, nil}, {:no_probe, :token}}]
+  end
+
+  defp wheres(findings, check), do: for({^check, {where, what}} <- findings, do: {where, what})
+
+  @tag verifies: "inline-phrasing"
+  test "inline-phrasing: an inline component passes the visual set with its summary and no table or tab stop; a tab stop, an interactive descendant or a block element is a finding in every mode" do
+    assert {:ok, %{inline: true}} = Macaw.Component.info(Inline)
+    assert visual(Inline, "none") == []
+
+    # A tab stop on its image, in every mode, named.
+    stops = wheres(visual(Inline, "tab_stop"), :tab_stop)
+    assert [{_, {:interactive, "svg" <> _}} | _] = stops
+    assert stops |> Enum.map(fn {{_, _, mode}, _} -> mode end) |> Enum.uniq() |> length() == 4
+
+    # An interactive descendant that is no tab stop of the image's.
+    assert {:interactive, "button" <> _} =
+             visual(Inline, "button")
+             |> whats(:tab_stop)
+             |> Enum.find(&match?({_, "button" <> _}, &1))
+
+    # A block element, in every mode.
+    blocks = wheres(visual(Inline, "block"), :table)
+    assert [{_, {:block_element, "div" <> _}} | _] = blocks
+    assert blocks |> Enum.map(fn {{_, _, mode}, _} -> mode end) |> Enum.uniq() |> length() == 4
+
+    # Elements inside an <svg> are the SVG's own, so its <rect> and <desc> are no block.
+    refute Enum.any?(whats(visual(Inline, "none"), :table))
+
+    for finding <- visual(Inline, "tab_stop") ++ visual(Inline, "block") do
+      assert Conformance.format(finding) =~ ~r/inline component/
+    end
+  end
+
+  @tag verifies: "inline-block-unchanged"
+  test "inline-block-unchanged: a component not declared inline still needs its table and its one tab stop" do
+    assert {:ok, %{inline: false}} = Macaw.Component.info(Block)
+    findings = visual(Block, "none")
+    assert :no_table in whats(findings, :table)
+    assert {:tab_stops, 0} in whats(findings, :tab_stop)
+
+    # The block rule reads only the live render, as before.
+    assert findings |> wheres(:table) |> Enum.all?(fn {{_, _, mode}, _} -> mode == :live end)
   end
 end

@@ -6,7 +6,7 @@ defmodule Macaw.Component.Compile do
   # refusal is raised by the macros themselves (`Macaw.Component.__using__/1`,
   # `__before_compile__/1`), while the caller compiles (spec/00, #12).
 
-  @options [:name, :kinds, :hooks, :assets]
+  @options [:name, :kinds, :hooks, :assets, :inline]
   @name ~r/\A[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\z/
   @hook_name ~r/\A[A-Z][A-Za-z0-9]*\z/
   @asset_extensions ~w(.css .svg .png .webp .woff2 .json)
@@ -32,10 +32,15 @@ defmodule Macaw.Component.Compile do
          {:ok, kinds} <- kinds(Keyword.get(opts, :kinds)),
          {:ok, hooks} <- hooks(Keyword.get(opts, :hooks, %{})),
          :ok <- hook_exports(hooks, caller),
-         {:ok, assets} <- assets(Keyword.get(opts, :assets, [])) do
-      {:ok, %{name: name, kinds: kinds, hooks: hooks, assets: assets}}
+         {:ok, assets} <- assets(Keyword.get(opts, :assets, [])),
+         {:ok, inline} <- inline(Keyword.get(opts, :inline, false)) do
+      {:ok, %{name: name, kinds: kinds, hooks: hooks, assets: assets, inline: inline}}
     end
   end
+
+  # Whether the component renders phrasing content (spec/01 §1, 02 §5.1).
+  defp inline(inline) when is_boolean(inline), do: {:ok, inline}
+  defp inline(other), do: {:error, "inline: is true or false, got #{inspect(other)}"}
 
   defp keyword(opts) do
     if Keyword.keyword?(opts),

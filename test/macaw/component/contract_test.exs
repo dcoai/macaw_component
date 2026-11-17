@@ -40,20 +40,40 @@ defmodule Macaw.Component.ContractTest do
              name: "test.cards",
              kinds: [:navigation, :content],
              hooks: %{"Cards" => "test/support/hooks/cards.js"},
-             assets: ["priv/static/cards.css"]
+             assets: ["priv/static/cards.css"],
+             inline: false
            }
 
     assert Fixed.__component__() == %{
              name: "test.fixed",
              kinds: [:content],
              hooks: %{},
-             assets: []
+             assets: [],
+             inline: false
            }
 
     assert Fixed.parameters() == %{}
     assert Fixed.declarations(%{}) == {:ok, []}
     refute function_exported?(Fixed, :budget, 3)
     refute function_exported?(Fixed, :init, 2)
+  end
+
+  @tag verifies: "behavior-inline"
+  test "behavior-inline: use takes inline:, false by default, and info/1 answers it; one that is no boolean is refused" do
+    assert {:ok, %{inline: false}} = Component.info(Fixed)
+
+    [{inline, _}] = component(~s|name: "a.inline", kinds: [:content], inline: true|)
+    assert inline.__component__().inline == true
+    assert {:ok, %{inline: true}} = Component.info(inline)
+
+    [{block, _}] = component(~s|name: "a.block", kinds: [:content], inline: false|)
+    assert {:ok, %{inline: false}} = Component.info(block)
+
+    for bad <- [~s|"yes"|, "1", "nil"] do
+      assert_raise ArgumentError, ~r/inline: is true or false, got #{Regex.escape(bad)}/, fn ->
+        component(~s|name: "a", kinds: [:content], inline: #{bad}|)
+      end
+    end
   end
 
   @tag verifies: "behavior-use"

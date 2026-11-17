@@ -141,6 +141,23 @@ These are checked by the kit (04 §2), each rule a check.
 the kit finds each rule broken by a render that breaks it, and nothing in a render that keeps them all
 ```
 
+### 5.1 Phrasing content {#components-rendering-inline}
+
+A component that declares `inline: true` (01 §1) renders **phrasing content** (#67): it sits inside a line of text, a sentence, a table cell or a stat, as macaw_frame's Sparkline does, so its render must not break that line or add to the page's keyboard path. A data table and a tab stop would do both: inside a paragraph the HTML parser closes the paragraph at a `<table>`'s start tag, and a tab stop on an image that is read, not operated, adds a stop with nothing to operate to every line holding one. In every mode, an inline component's render holds:
+- **An accessible name carrying the summary.** Its drawing is a named `role="img"` element whose description, an `aria-describedby` naming an element of the render or an SVG `<desc>`, is the summary of its data: what a reader is told in place of a table. A visually hidden `<span>` serves.
+- **No interactive descendants:** no tab stop and no interactive content, so nothing in it takes focus or a click: no `<a href>`, `<button>`, `<input>` (but a hidden one), `<select>`, `<textarea>`, `<details>`, `<summary>`, `<label>`, `<iframe>`, `<embed>`, `<audio controls>` or `<video controls>`, `<img usemap>`, no element with a `tabindex` or `contenteditable`, and no element with a widget `role` (`button`, `link`, `checkbox`, `radio`, `switch`, `tab`, `menuitem`, `option`, `slider`, `spinbutton`, `textbox`, `searchbox`, `combobox`, `scrollbar`, `gridcell`, `treeitem`).
+- **No block elements:** every HTML element is phrasing content (`<span>`, `<svg>`, `<img>`, `<b>`, `<em>`, `<time>`, `<data>`, `<abbr>` and the rest of HTML's phrasing elements), and an element inside an `<svg>` or a `<math>` is that element's own. So a `<div>`, a `<p>`, a `<table>`, a list or a heading is refused, and an inline component writes its drawn states' notices in a `<span>`, where `Macaw.Component.Drawn.render/2` writes a `<p>`.
+
+A component that doesn't declare it renders flow content and keeps the rules above unchanged: a visual still has its table and its one tab stop. The visual check set checks both (04 §4).
+
+```test:inline-phrasing
+an inline component's render passes the visual set with its summary and no table or tab stop; a tab stop, an interactive descendant or a block element in it is a finding in every mode, naming the element
+```
+
+```test:inline-block-unchanged
+a component that doesn't declare inline still needs its table and its one tab stop
+```
+
 ## 6. Drawn states {#components-states}
 
 **Every component is always in exactly one drawn state:** `crashed`, `down`, `invalid`, `loading`, `no_data`, `stale`, `capped` or `live`, in that precedence. `capped` says the rows drawn are fewer than the data: the source capped them, the runtime reduced them, or the component drew fewer than it was handed. `stale` says the rows are an answer the source could not refresh: its fact is the delivery's `served.stale` ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-delivery)), which the host reads to pick the state. Each has a theme role, a glyph and words, and is never blank. (visualize.md C3.)
