@@ -101,8 +101,14 @@ An unknown key, and a fixture that is no map, is a kit finding at its path (§1)
 
 **A bound delivery's schema is given.** For each slot a fixture binds whose delivery names the schema it was produced under (`Delivery`'s `schema`, a version), the `:bindings` check finds `{:no_schema, slot}` when the fixture gives no schema for the slot, and `{:schema_mismatch, slot, given, delivered}` when the given schema's `Schema.version/1` is another, where `{fixture, nil, nil}`. Silently checking the fallback is how a component that needs its units went unchecked (frio#17). A delivery that names no schema is checked as it is.
 
+**A renamed delivery names the renamed schema** (#66). Renaming a slot's fields changes its schema, and so its `Schema.version/1`. When the `:bindings` check renames a slot whose delivery names the given schema's version, the renamed delivery names the renamed schema's version, so a component that checks a delivery's version against its slot's schema, as macaw_frame's Frame does, reads the renamed pair as it reads the given one. A delivery that names another version, or none, keeps what it names.
+
 ```test:kit-fixtures
 the kit runs every fixture and names a finding by its fixture; defaults fill a bare fixture, and an unknown key or a fixture that is no map is a kit finding at its path
+```
+
+```test:kit-schemas-version
+a component that checks its delivery's schema version against its slot's schema passes the bindings check: the renamed delivery names the renamed schema's version; a delivery naming no version is renamed as it is
 ```
 
 ```test:kit-schemas

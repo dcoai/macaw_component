@@ -591,6 +591,31 @@ defmodule Macaw.Component.ConformanceTest do
              [{:kit, {{"options", nil, nil}, {[:fixtures, 0, :schemas], {:type, :map}}}}]
   end
 
+  @tag verifies: "kit-schemas-version"
+  test "kit-schemas-version: a component that checks its delivery's schema version passes the bindings check with the renamed schema's version" do
+    schema = Macaw.Data.Schema.new!(%{v: %{type: :number}, w: %{type: :number}})
+    rows = [%{v: 1, w: 2}, %{v: 3, w: 4}]
+    versioned = Delivery.new!(rows, schema: Macaw.Data.Schema.version(schema))
+
+    fixture = fn delivery ->
+      %{
+        deliveries: %{"points" => delivery},
+        bindings: %{"points" => %{"values" => ["v", "w"]}},
+        schemas: %{"points" => schema}
+      }
+    end
+
+    # The given pair matches, and so does the renamed one: the delivery carries the renamed
+    # schema's version, so the component draws its table both times.
+    assert Conformance.check(Honest.Versioned, fixtures: [fixture.(versioned)], now: @now) == []
+
+    # A delivery naming no version is renamed as it is.
+    assert Conformance.check(:bindings, Honest.Versioned,
+             fixtures: [fixture.(Delivery.new!(rows))],
+             now: @now
+           ) == []
+  end
+
   @tag verifies: "kit-bindings"
   test "the bindings check passes a component that reads its fields from the context, and finds one that doesn't" do
     assert Conformance.check(Honest.Bound, @bound) == []

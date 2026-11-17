@@ -635,6 +635,51 @@ defmodule Macaw.Component.Test.Honest.Units do
   def render(:content, assigns), do: Kit.drawn_or(assigns, "")
 end
 
+defmodule Macaw.Component.Test.Honest.Versioned do
+  @moduledoc false
+  # A bound table that checks a delivery's schema version against its slot's schema, as
+  # macaw_frame's Frame does (#66): a delivery naming another version than the context's
+  # schema for the slot draws invalid, so a rename that kept the old version would show.
+  use Macaw.Component, name: "test.honest.versioned", kinds: [:content]
+  alias Macaw.Component.{Context, Drawn, Test.Kit}
+  alias Macaw.Data.{Delivery, Schema, Table}
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, slots: %{"points" => %{requires: %{"values" => %{type: :number, many: true}}}}}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: deliveries} = assigns) do
+    points = Map.fetch!(deliveries, "points")
+
+    if versioned?(points, Map.get(ctx.schemas, "points")) do
+      fields = Context.field(ctx, "points", "values")
+      rows = Delivery.named_rows!(points)
+
+      Kit.drawn_or(
+        assigns,
+        ~s(<table><caption>Points</caption><thead><tr>) <>
+          Enum.map_join(fields, "", &~s(<th scope="col">#{&1}</th>)) <>
+          "</tr></thead><tbody>" <>
+          Enum.map_join(rows, "", fn row ->
+            "<tr>" <> Enum.map_join(fields, "", &"<td>#{Table.get(row, &1)}</td>") <> "</tr>"
+          end) <> "</tbody></table>"
+      )
+    else
+      Drawn.render(:invalid, ctx)
+    end
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+
+  defp versioned?(%Delivery{schema: nil}, _schema), do: true
+
+  defp versioned?(%Delivery{schema: version}, %Schema{} = schema),
+    do: Schema.version(schema) == version
+
+  defp versioned?(%Delivery{}, nil), do: false
+end
+
 defmodule Macaw.Component.Test.Honest.Glide do
   @moduledoc false
   # A contained component with every optional callback (spec/02 §7.1–§7.4): it eases the

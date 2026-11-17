@@ -787,8 +787,9 @@ if Code.ensure_loaded?(LazyHTML) do
           {role, field} -> {role, Map.fetch!(renames, field)}
         end)
 
-      with {:ok, deliveries} <- rename_slot(fixture.deliveries, slot, renames),
-           {:ok, schemas} <- rename_schema(fixture.schemas, slot, renames),
+      with {:ok, schemas} <- rename_schema(fixture.schemas, slot, renames),
+           versions = {Map.get(fixture.schemas, slot), Map.get(schemas, slot)},
+           {:ok, deliveries} <- rename_slot(fixture.deliveries, slot, renames, versions),
            do:
              {:ok,
               %{
@@ -812,10 +813,13 @@ if Code.ensure_loaded?(LazyHTML) do
       end
     end
 
-    defp rename_slot(deliveries, slot, renames) do
+    # A delivery that names the given schema's version names the renamed schema's (#66), so
+    # a component checking the two against each other reads the renamed pair as the given
+    # one; a delivery naming another version, or none, keeps what it names.
+    defp rename_slot(deliveries, slot, renames, versions) do
       case Map.fetch(deliveries, slot) do
         {:ok, delivery} ->
-          with {:ok, renamed} <- rename(delivery, renames),
+          with {:ok, renamed} <- rename(delivery, renames, renamed_version(delivery, versions)),
                do: {:ok, Map.put(deliveries, slot, renamed)}
 
         :error ->
@@ -829,17 +833,24 @@ if Code.ensure_loaded?(LazyHTML) do
     # names) have no names to rename. Rows of a hand-built delivery
     # that `Table.rows/1` refuses are its faults, under `[:rows]` as `Delivery.rows/1`
     # puts them.
-    defp rename(%Delivery{} = delivery, renames) do
+    defp rename(%Delivery{} = delivery, renames, version) do
       with {:ok, rows, names} <- renamed_rows(delivery, renames) do
         Delivery.new(rows,
           served: delivery.served,
           origin: delivery.origin,
-          schema: delivery.schema,
+          schema: version,
           names: names,
           types: rename_keys(delivery.types, renames)
         )
       end
     end
+
+    defp renamed_version(%Delivery{schema: version}, {%Schema{} = given, %Schema{} = renamed})
+         when is_binary(version) do
+      if Schema.version(given) == version, do: Schema.version(renamed), else: version
+    end
+
+    defp renamed_version(%Delivery{schema: version}, _versions), do: version
 
     defp renamed_rows(%Delivery{names: nil, rows: rows}, renames) do
       with {:ok, renamed} <- rename_rows(rows, renames), do: {:ok, renamed, nil}

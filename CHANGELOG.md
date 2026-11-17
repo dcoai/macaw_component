@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: the `:bindings` check's renamed delivery names the renamed schema** (#66, #68, spec/04 §3). Renaming a slot's fields renames its schema, whose version changes with them; the renamed delivery kept the old version, so a component that checks a delivery's version against its slot's schema, as macaw_frame's Frame does, drew invalid in the renamed render and failed `{:ignores_binding, slot}` on a correct implementation. A delivery that names the given schema's version now names the renamed schema's; one that names another version, or none, keeps what it names. A fixture can give its deliveries schema versions.
+
 - **New: the context's preferences carry the viewer's locale** (#64, #65, spec/02 §2, spec/04 §2). `preferences` gains `locale`, a `%Macaw.Data.Format.Locale{}`, beside `units`, so a component writes numbers, currencies and names in the viewer's locale through `Macaw.Data.Format`. Preferences that leave it out carry `Macaw.Data.Format.Locale.english()`, so a host that chooses none and a component that ignores it see no change. `Macaw.Component.Context.new/1` refuses a locale that is no `Locale` as `{[:preferences, :locale], :not_a_locale}`. The kit's `:context` check also renders every fixture under a German locale, `{:locale, :german}`, so a component that writes only in English may see new findings.
 
 ## v0.12.0 (2026-11-16)
