@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New: the context's preferences carry the viewer's locale** (#64, #65, spec/02 §2, spec/04 §2). `preferences` gains `locale`, a `%Macaw.Data.Format.Locale{}`, beside `units`, so a component writes numbers, currencies and names in the viewer's locale through `Macaw.Data.Format`. Preferences that leave it out carry `Macaw.Data.Format.Locale.english()`, so a host that chooses none and a component that ignores it see no change. `Macaw.Component.Context.new/1` refuses a locale that is no `Locale` as `{[:preferences, :locale], :not_a_locale}`. The kit's `:context` check also renders every fixture under a German locale, `{:locale, :german}`, so a component that writes only in English may see new findings.
+
 ## v0.12.0 (2026-11-16)
 
 **Contained values that tick and answer hooks, a context that knows the display, slot reducers, on macaw_data 0.18** (#52, #54, #62). A contained value can step itself on its host's ticks, take an easing clock and answer what its hook asks; the context carries the display's pixel ratio and the motion preference, and the budget and the reducer read them; a slot can name how its rows may be reduced, and a document parameter's variables bind as qualified parameters. This release is breaking: the budget and the reducer take the context, proxy paths carry a digest, a hook file must default-export its hook, and macaw_component depends on `macaw_data ~> 0.18.0`.

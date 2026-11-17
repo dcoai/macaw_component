@@ -7,6 +7,7 @@ defmodule Macaw.Component.RenderingTest do
   alias Macaw.Component.{Assigns, Client, Context, Declarations, Drawn, Mode}
   alias Macaw.Component.Test.{Cards, Scene}
   alias Macaw.Data.Delivery
+  alias Macaw.Data.Format.Locale
 
   doctest Context
   doctest Mode
@@ -67,7 +68,9 @@ defmodule Macaw.Component.RenderingTest do
     ctx = context()
     assert %{root_font_size: 16, heading_level: 2, measured: false} = ctx
     assert ctx.theme == Macaw.Layers.Theme.default()
-    assert ctx.preferences == %{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}}
+
+    assert ctx.preferences ==
+             %{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}, locale: Locale.english()}
 
     assert Context.fields() ==
              [
@@ -124,6 +127,35 @@ defmodule Macaw.Component.RenderingTest do
                size: {1, 1},
                now: @now,
                preferences: %{zone: "UTC", units: :imperial_ish, shortcuts: %{}}
+             )
+  end
+
+  @tag verifies: "context-locale"
+  test "context-locale: preferences carry English by default, keep a locale given, and refuse one that is no Locale" do
+    # The locale is the viewer's: preferences without one carry English's, one given is
+    # kept, and a value that is no Locale is a fault at its key.
+    attrs = [mode: :live, instance: "a", size: {1, 1}, now: @now]
+    {:ok, german} = Locale.new(decimal: ",", thousands: ".", currency: {"", " €"})
+
+    assert {:ok, %{preferences: %{units: :us, locale: english}}} =
+             Context.new(attrs ++ [preferences: %{zone: "UTC", units: :us, shortcuts: %{}}])
+
+    assert english == Locale.english()
+
+    assert {:ok, %{preferences: %{locale: ^german}}} =
+             Context.new(
+               attrs ++
+                 [preferences: %{zone: "UTC", units: :us, shortcuts: %{}, locale: german}]
+             )
+
+    assert {:error, [{[:preferences], {:zone, ""}}, {[:preferences, :locale], :not_a_locale}]} =
+             Context.new(
+               attrs ++ [preferences: %{zone: "", units: :us, shortcuts: %{}, locale: "de"}]
+             )
+
+    assert {:error, [{[:preferences], :not_preferences}]} =
+             Context.new(
+               attrs ++ [preferences: %{zone: "UTC", units: :us, shortcuts: %{}, lang: german}]
              )
   end
 

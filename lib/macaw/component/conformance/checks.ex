@@ -25,8 +25,22 @@ if Code.ensure_loaded?(LazyHTML) do
     @named_tags ~w(button select textarea)
     @named_roles ~w(button link checkbox switch tab slider menuitem option radio)
     @budget_sizes [{320, 200}, {640, 400}, {1280, 800}]
-    # The contexts the :context check renders in besides the default (spec/02 §2).
-    @context_probes [ratio: 2, motion: :reduce]
+    # The contexts the :context check renders in besides the default (spec/02 §2), each
+    # named by the field it changes and the value it changes it to.
+    @context_probes [ratio: 2, motion: :reduce, locale: :german]
+
+    # German, the :context check's locale that is not English's.
+    @german %Macaw.Data.Format.Locale{
+      decimal: ",",
+      thousands: ".",
+      currency: {"", " €"},
+      periods: ~w(vorm. nachm.),
+      days: ~w(Sonntag Montag Dienstag Mittwoch Donnerstag Freitag Samstag),
+      short_days: ~w(So Mo Di Mi Do Fr Sa),
+      months:
+        ~w(Januar Februar März April Mai Juni Juli August September Oktober November Dezember),
+      short_months: ~w(Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez)
+    }
 
     @doc false
     @spec run(atom(), module(), keyword()) :: [{atom(), term()}]
@@ -165,8 +179,9 @@ if Code.ensure_loaded?(LazyHTML) do
     defp what(:context, module, opts) do
       rendered =
         for probe <- @context_probes,
-            again = Map.new(Render.each(module, opts, [:live], [probe])),
-            {where, tree} <- Render.each(module, opts, [:live], [probe]),
+            overrides = probed(probe),
+            again = Map.new(Render.each(module, opts, [:live], overrides)),
+            {where, tree} <- Render.each(module, opts, [:live], overrides),
             reason <- context_rule(tree, Map.fetch!(again, where), probe),
             do: {where, reason}
 
@@ -899,18 +914,26 @@ if Code.ensure_loaded?(LazyHTML) do
 
     # -- context --------------------------------------------------------------------------
 
-    # A render under another ratio or motion reads, and is the same for the same assigns.
+    # The context fields a probe sets: the locale is one of the preferences, the others
+    # each a field of their own.
+    defp probed({:locale, :german}),
+      do: [preferences: Map.put(struct(Context).preferences, :locale, @german)]
+
+    defp probed(probe), do: [probe]
+
+    # A render under another ratio, motion or locale reads, and is the same for the same
+    # assigns.
     defp context_rule(tree, again, probe) do
       blank = if readable?(tree), do: [], else: [{:blank_under, probe}]
       blank ++ if(tree == again, do: [], else: [{:unstable_under, probe}])
     end
 
-    # A host whose context's ratio or motion changes initializes the value again from the
-    # one it replaces (spec/02 §7.1): it renders, equal for equal inputs.
+    # A host whose context's ratio, motion or locale changes initializes the value again
+    # from the one it replaces (spec/02 §7.1): it renders, equal for equal inputs.
     defp carried(module, {fixture, settings, declarations}, opts, probe) do
       {:ok, info} = Component.info(module)
       from = Render.value(module, fixture, settings, Render.context(opts, fixture))
-      context = Render.context(opts, fixture, [probe])
+      context = Render.context(opts, fixture, probed(probe))
       again = Component.init(module, settings, context, from)
       draw(module, info, context, settings, declarations, again)
 

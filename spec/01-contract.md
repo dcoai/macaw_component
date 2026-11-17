@@ -290,7 +290,7 @@ a component's budget is reached through budget/4 for each slot and size, nil wit
 - `types/0`, the value and domain types: `:time`, `:number`, `:category`, `:text`, `:point`, `:identity`, `:window`, `:box`, `:camera` and `:breakpoints`. A `local` key's type is one of the first eight.
 - `conforms?(type, value)`: whether a value is of a type. `:identity` is a scalar (a string, a number or an atom other than a boolean) or a non-empty map of field to scalar; `:window` is `nil`, `%{last: seconds}` with positive seconds, or `%{from: a, to: b}` with both instants or both numbers, `a` not after `b`, either form with an optional `as_of` instant; `:box` is `%{west, south, east, north}` in degrees ([macaw_data's box](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)); `:camera` is a map and `:breakpoints` a list, whose meaning is the scene's; the data-model types are `Macaw.Data.Parameter.conforms?/2`'s.
 
-The preferences (`theme`, `zone`, `units`, `shortcuts`) are state sources too, but a component never writes them: they reach it in its context (02 §2), and a theme chooser sets one through a cell action.
+The preferences (`theme`, `zone`, `units`, `shortcuts`, `locale`) are state sources too, but a component never writes them: they reach it in its context (02 §2), and a theme chooser sets one through a cell action.
 
 ```test:state-vocabulary
 standard/0 and types/0 are the vocabulary; writes outside it or of a type a source doesn't take are faults; a local key of a type that isn't a domain type is a fault

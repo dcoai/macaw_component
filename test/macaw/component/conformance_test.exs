@@ -390,11 +390,13 @@ defmodule Macaw.Component.ConformanceTest do
 
   @tag verifies: "kit-context"
 
-  test "kit-context: renders under ratio 2 and reduced motion, a carried value, and the hook's attributes" do
+  test "kit-context: renders under ratio 2, reduced motion and German, a carried value, and the hook's attributes" do
     reduce = {:motion, :reduce}
     ratio = {:ratio, 2}
+    german = {:locale, :german}
 
     assert {:blank_under, reduce} in whats(broken("blank_reduced", :context))
+    assert Enum.uniq(whats(broken("blank_locale", :context))) == [{:blank_under, german}]
     refute Enum.any?(whats(broken("blank_reduced", :context)), &match?({_, ^ratio}, &1))
     assert Enum.uniq(whats(broken("unstable_ratio", :context))) == [{:unstable_under, ratio}]
 
@@ -405,7 +407,8 @@ defmodule Macaw.Component.ConformanceTest do
         now: @now
       )
 
-    assert whats(carried) == [{:impure_carry, ratio}, {:impure_carry, reduce}]
+    assert whats(carried) ==
+             [{:impure_carry, ratio}, {:impure_carry, reduce}, {:impure_carry, german}]
 
     for finding <- carried,
         do: assert(Conformance.format(finding) =~ ~r/\Acontext \(fixture 1\): \S/)

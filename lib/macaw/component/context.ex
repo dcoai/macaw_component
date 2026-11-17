@@ -30,6 +30,7 @@ defmodule Macaw.Component.Context do
   """
 
   alias Macaw.Component.Mode
+  alias Macaw.Data.Format.Locale
   alias Macaw.Data.Schema
   alias Macaw.Layers.Theme
 
@@ -62,7 +63,12 @@ defmodule Macaw.Component.Context do
             root_font_size: 16,
             heading_level: 2,
             theme: nil,
-            preferences: %{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}},
+            preferences: %{
+              zone: "Etc/UTC",
+              units: :as_posted,
+              shortcuts: %{},
+              locale: %Locale{}
+            },
             motion: :full,
             now: nil,
             bindings: %{},
@@ -81,7 +87,12 @@ defmodule Macaw.Component.Context do
           root_font_size: number(),
           heading_level: 1..6,
           theme: Theme.t(),
-          preferences: %{zone: String.t(), units: atom(), shortcuts: map()},
+          preferences: %{
+            zone: String.t(),
+            units: atom(),
+            shortcuts: map(),
+            locale: Locale.t()
+          },
           motion: motion(),
           now: DateTime.t(),
           bindings: %{String.t() => %{String.t() => String.t() | [String.t(), ...]}},
@@ -108,7 +119,10 @@ defmodule Macaw.Component.Context do
   `%Macaw.Data.Schema{}`. A `link` that is neither `nil` nor a function of one argument is
   `{[:link], :not_a_function}`. A `ratio` that is no positive number is
   `{[:ratio], :not_positive}`, and a `motion` other than `:full` or `:reduce`
-  `{[:motion], {:unknown_motion, motion}}`.
+  `{[:motion], {:unknown_motion, motion}}`. The `preferences` are `zone`, `units`,
+  `shortcuts` and `locale`, the viewer's `%Macaw.Data.Format.Locale{}`: preferences that
+  leave `locale` out carry `Macaw.Data.Format.Locale.english()`, and a `locale` that is no
+  `Locale` is `{[:preferences, :locale], :not_a_locale}`.
   """
   @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Component.fault(), ...]}
   def new(attrs) when is_list(attrs) or is_map(attrs) do
@@ -119,7 +133,7 @@ defmodule Macaw.Component.Context do
     context =
       struct(
         %__MODULE__{mode: nil, instance: nil, size: nil, now: nil, theme: Theme.default()},
-        Map.take(attrs, @fields)
+        attrs |> Map.take(@fields) |> with_locale()
       )
 
     present =
@@ -131,7 +145,22 @@ defmodule Macaw.Component.Context do
     Macaw.Component.answer(unknown ++ missing ++ present, context)
   end
 
+  # Preferences without a locale carry English's, the default (spec/02 §2).
+  defp with_locale(%{preferences: %{zone: _, units: _, shortcuts: _} = p} = attrs)
+       when map_size(p) == 3,
+       do: %{attrs | preferences: Map.put(p, :locale, Locale.english())}
+
+  defp with_locale(attrs), do: attrs
+
   defp faults(:bindings, bindings), do: binding_faults(bindings)
+
+  defp faults(:preferences, %{locale: locale} = p) when map_size(p) == 4 do
+    shape = faults(:preferences, Map.delete(p, :locale))
+
+    if match?(%Locale{}, locale),
+      do: shape,
+      else: shape ++ [{[:preferences, :locale], :not_a_locale}]
+  end
 
   defp faults(:schemas, %{} = schemas) when not is_struct(schemas) do
     Enum.flat_map(schemas, fn {slot, schema} ->

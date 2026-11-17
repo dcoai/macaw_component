@@ -206,7 +206,7 @@ defmodule Macaw.Component.Test.Broken do
             duplicate_id unstable_id unprefixed_id blank_drawn bad_budget bad_order
             bad_action wire_everywhere undeclared_wire foreign_wire bad_wire blank_reduced
             unstable_ratio undeclared_request foreign_instance bad_requests bad_reducer
-            falling_budget falling_reducer)
+            falling_budget falling_reducer blank_locale)
 
   def flaws, do: @flaws
 
@@ -299,6 +299,10 @@ defmodule Macaw.Component.Test.Broken do
       {_kind, "blank_reduced"} when ctx.motion == :reduce ->
         ""
 
+      # Writes only in English: nothing under another locale.
+      {_kind, "blank_locale"} when ctx.preferences.locale.decimal != "." ->
+        ""
+
       {:content, "top_h3"} ->
         ~s(<#{Context.heading(ctx, 1)}>Title</#{Context.heading(ctx, 1)}><p>Text</p>)
 
@@ -335,6 +339,7 @@ defmodule Macaw.Component.Test.Broken do
       ~s(<button type="button"#{Kit.wire(Client.event(%{ctx | instance: "other"}, "pick"))}>Go</button>)
 
   defp extra("blank_reduced", _ctx), do: ""
+  defp extra("blank_locale", _ctx), do: ""
 
   defp extra("unstable_ratio", %{ratio: 1}), do: ""
 

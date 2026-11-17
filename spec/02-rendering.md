@@ -35,7 +35,7 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
 | `root_font_size` | the root font size in CSS pixels, a positive number | `16` |
 | `heading_level` | the level of the component's own top headings, 1 to 6 | `2` |
 | `theme` | a `%Macaw.Layers.Theme{}` | `Macaw.Layers.Theme.default()` |
-| `preferences` | `%{zone, units, shortcuts}`: a time zone name, one of `Macaw.Data.Quantity.systems/0`, and which page shortcuts are on with their keys | `%{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}}` |
+| `preferences` | `%{zone, units, shortcuts, locale}`: a time zone name, one of `Macaw.Data.Quantity.systems/0`, which page shortcuts are on with their keys, and the viewer's locale, a `%Macaw.Data.Format.Locale{}` | `%{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}, locale: Macaw.Data.Format.Locale.english()}` |
 | `motion` | the viewer's motion preference, `:full` or `:reduce`, `Context.motions/0` | `:full` |
 | `now` | the holder's now, a `DateTime`, which events carry as their time | required |
 | `bindings` | the cell's resolved bindings, `%{slot => %{role => field \| [field, …]}}`: slot and role names and fields are non-empty strings, a `many` role's fields a non-empty list | `%{}` |
@@ -51,6 +51,7 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
   - **`ratio`** comes from a hook's size report (§8.5), `1` until one carries it, and in every render without a client (socketless, neutral, print, a test). A component that counts device pixels (a chart's drawn reduction, a crosshair's columns) multiplies a CSS width by it, and so do its budget and its reducer, handed the context (01 §1.4). A ratio that is no positive number is `{[:ratio], :not_positive}`; bounding it (a chart's `[1, 4]`) is the reader's.
   - **`motion`** is `:reduce` when the viewer asks for less motion: the page's preference state, else the browser's `prefers-reduced-motion`, which the host resolves. Under `:reduce` a value that eases on the server draws each target at once (§7.4); motion the browser plays is stopped there by the component's own `prefers-reduced-motion` rules. Another value is `{[:motion], {:unknown_motion, motion}}`.
   - **A change of either is a change of the context `init/2` was built from:** the host initializes a contained value again from the value it replaces (§7.1), so a value keeps its state and eases on from where it stands when motion returns to `:full`, and renders a pure component again.
+- **The locale is the viewer's choice** (#64, for macaw#323), as the unit system is ([macaw_data 05 §3](https://github.com/dcoai/macaw_data/blob/main/spec/05-format.md#format-locale)): the host hands it in beside `units`, never a component's setting or config, and a component that writes a number, a currency or a date's names passes it to `Macaw.Data.Format` as `locale:`, so the viewer reads their own separators, symbols and names. Preferences that leave `locale` out carry `Macaw.Data.Format.Locale.english()`, so a host that chooses none, and a component that ignores it, see no change. A `locale` that is no `Locale` is `{[:preferences, :locale], :not_a_locale}`.
 - **`Context.id(context, local)`** is an element id unique to the instance, `"<instance>-<local>"`, `local` a non-empty string of letters, digits, `-` and `_`, else `ArgumentError`: the local part is the component's own literal, so a wrong one is the component's bug, an invariant the raises allowlist names and the kit's `:ids` check finds (#33); so two instances never share an id and an id is stable across renders (§5).
 
 ```test:context-new
@@ -63,6 +64,10 @@ bindings default to %{}, carry each slot's resolved role-to-field map, and a bad
 
 ```test:context-schemas
 schemas default to %{} and carry each slot's schema; label/3 answers a field's label or its name, unit/3 its unit or nil, also for a slot or field without one; a bad schemas map, slot name or schema is a fault at its path under schemas
+```
+
+```test:context-locale
+preferences carry Locale.english() when they leave the locale out, keep a locale given, and a locale that is no Locale is a fault at preferences.locale
 ```
 
 ```test:context-ratio-motion
