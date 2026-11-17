@@ -21,7 +21,8 @@ defmodule Macaw.Component.ConformanceTest do
     {Honest.Swatch, [now: @now]},
     {Honest.Scene, [now: @now, fixtures: [%{deliveries: %{"frames" => @sections}}]]},
     {Honest.Glide,
-     [now: @now, fixtures: [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]]}
+     [now: @now, fixtures: [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]]},
+    {Honest.Strip, [now: @now]}
   ]
 
   @points Delivery.new!([%{name: "a", v: 1, w: 2}, %{name: "b", v: 3, w: nil}])
@@ -313,6 +314,40 @@ defmodule Macaw.Component.ConformanceTest do
     fixtures = [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]
     assert Conformance.check(:contained, Honest.Glide, fixtures: fixtures, now: @now) == []
     assert Conformance.check(Honest.Glide, fixtures: fixtures, now: @now) == []
+  end
+
+  @tag verifies: "contained-segments-kit"
+  test "contained-segments-kit: segments/1 must answer the drawing the socketless render carries" do
+    where = {"fixture 1", nil, nil}
+
+    segments = fn flaw ->
+      Conformance.check(:contained, Broken.Segments,
+        fixtures: [%{settings: %{"flaw" => flaw}}],
+        now: @now
+      )
+    end
+
+    assert [contained: {^where, {:bad_segments, [{[], {:type, :drawing}}]}}] = segments.("shape")
+    assert [{:contained, {^where, :impure_segments}} | _] = segments.("impure")
+    assert segments.("missing") == [contained: {where, {:no_stream, :content}}]
+    assert segments.("token") == [contained: {where, {:stream_token, "d9", "d2"}}]
+
+    assert segments.("keys") ==
+             [contained: {where, {:stream_keys, ["marks", "axis"], ["axis", "marks"]}}]
+
+    assert segments.("bytes") ==
+             [
+               contained: {where, {:stream_segment, "marks", :token}},
+               contained: {where, {:stream_segment, "marks", :bytes}}
+             ]
+
+    for flaw <- ~w(shape impure missing token keys bytes),
+        finding <- segments.(flaw) do
+      assert Conformance.format(finding) =~ ~r/\Acontained \(fixture 1\): \S/
+    end
+
+    assert Conformance.check(:contained, Honest.Strip, now: @now) == []
+    assert Conformance.check(Honest.Strip, now: @now) == []
   end
 
   @tag verifies: "kit-budget-ratio"

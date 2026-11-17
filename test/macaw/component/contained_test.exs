@@ -178,4 +178,52 @@ defmodule Macaw.Component.ContainedTest do
 
     assert :erts_debug.flat_size(scene.(100)) == :erts_debug.flat_size(scene.(10_000))
   end
+
+  @tag verifies: "contained-segments"
+  test "contained-segments: segments/2 answers the drawing, :none without the callback, and every fault of a malformed answer" do
+    strip = Component.init(Honest.Strip, %{}, context())
+
+    assert Component.segments(Honest.Strip, strip) ==
+             {:ok, {"d640", [{"axis", "d1", <<1, 2, 3>>}, {"marks", "d640", ["w", [128]]}]}}
+
+    assert Component.segments(Honest.Glide, glide()) == :none
+    assert Component.segments(Scene, %{}) == :none
+
+    answer = &Component.segments(Broken.Segments, %{answer: &1})
+    long = String.duplicate("k", 256)
+
+    assert answer.({"d1", []}) == {:ok, {"d1", []}}
+
+    assert answer.({"d1", [{"a", "d1", ["x", ?y | "z"]}]}) ==
+             {:ok, {"d1", [{"a", "d1", ["x", ?y | "z"]}]}}
+
+    assert answer.({"", [{long, :d1, [256]}, {long, "d1", "ok"}, :entry]}) ==
+             {:error,
+              {:segments,
+               [
+                 {[:segments, 0, :bytes], {:type, :iodata}},
+                 {[:segments, 0, :key], {:too_long, 255}},
+                 {[:segments, 0, :token], {:type, :string}},
+                 {[:segments, 1], {:duplicate_key, long}},
+                 {[:segments, 1, :key], {:too_long, 255}},
+                 {[:segments, 2], {:type, :segment}},
+                 {[:token], {:type, :string}}
+               ]}}
+
+    for malformed <- [
+          [{"a", "d1", "x"}],
+          {"d1", :segments},
+          {"d1", [{"a", "d1", "x"} | :tail]},
+          nil
+        ] do
+      assert answer.(malformed) == {:error, {:segments, [{[], {:type, :drawing}}]}}
+    end
+
+    assert answer.({"d1", [{"a", "d1", ["x" | :tail]}]}) ==
+             {:error, {:segments, [{[:segments, 0, :bytes], {:type, :iodata}}]}}
+
+    assert_raise ArgumentError, ~r/not a contained component/, fn ->
+      Component.segments(Cards, %{})
+    end
+  end
 end

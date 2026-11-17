@@ -254,6 +254,28 @@ if Code.ensure_loaded?(LazyHTML) do
     defp words({:impure_request, name}),
       do: "request #{inspect(name)} answers differently for equal inputs"
 
+    defp words({:bad_segments, faults}),
+      do:
+        "segments/1 answered no drawing: " <>
+          Enum.map_join(faults, "; ", &Macaw.Component.format_fault/1)
+
+    defp words(:impure_segments), do: "segments/1 answers differently for equal values"
+
+    defp words({:no_stream, kind}),
+      do: "the #{inspect(kind)} socketless render carries no stream element for its instance"
+
+    defp words({:streams, kind, n}),
+      do: "the #{inspect(kind)} socketless render carries #{n} stream elements for its instance"
+
+    defp words({:stream_token, rendered, answered}),
+      do: "the stream element's token is #{inspect(rendered)}, segments/1's #{inspect(answered)}"
+
+    defp words({:stream_keys, rendered, answered}),
+      do: "the stream element's keys are #{inspect(rendered)}, segments/1's #{inspect(answered)}"
+
+    defp words({:stream_segment, key, field}),
+      do: "segment #{inspect(key)}'s #{field} in markup is not segments/1's"
+
     defp words({:ignores_binding, slot}),
       do: "does not read the fields bound in #{inspect(slot)} from the context's bindings"
 

@@ -69,10 +69,12 @@ end
 @callback tick(value, ms :: integer()) :: value
 @callback clock(value, ms :: integer()) :: value
 @callback request(value, {name :: String.t(), payload :: term()}) :: {answer :: term(), value}
+# optional beside them, 02 §7.6:
+@callback segments(value) :: {token :: String.t(), [{key :: String.t(), token :: String.t(), iodata()}]}
 ```
 
 - **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `budget/4`, `order/2`, `reducer/3`, `reducer/4`, `variables/1` and the transitions are optional callbacks with no default.
-- **A `:contained` component may add** `init/3`, initialized again from the value it replaces; `tick_interval/1` and `tick/2`, a pair, stepping itself on the host's ticks; `clock/2`, the easing clock a host that ticks gives; and `request/2`, answering what its hook asks. Each is optional, so a component without them is contained as before. 02 §7.1–§7.4 specify them and their dispatch functions.
+- **A `:contained` component may add** `init/3`, initialized again from the value it replaces; `tick_interval/1` and `tick/2`, a pair, stepping itself on the host's ticks; `clock/2`, the easing clock a host that ticks gives; `request/2`, answering what its hook asks; and `segments/1`, its drawing as raw keyed segments a runtime streams. Each is optional, so a component without them is contained as before. 02 §7.1–§7.4 and §7.6 specify them and their dispatch functions.
 - **`render/2`** answers any value of the `Phoenix.HTML.Safe` protocol: a HEEx render, `{:safe, iodata}`, or a string, escaped.
 
 **The dispatch functions** in `Macaw.Component` are how a host reaches a component. Each answers a value and never raises for a component's bad answer:

@@ -1007,3 +1007,99 @@ defmodule Macaw.Component.Test.Block do
   @impl true
   def render(:content, assigns), do: Spark.render(assigns)
 end
+
+defmodule Macaw.Component.Test.Honest.Strip do
+  @moduledoc false
+  # A contained component that draws binary segments (spec/02 §7.6): segments/1 answers
+  # its drawing, and its socketless render carries the same drawing as base64 in its
+  # stream element; its live render carries none, the runtime's to render.
+  use Macaw.Component, name: "test.honest.strip", kinds: [:content]
+  alias Macaw.Component.Test.Kit
+
+  @impl true
+  def declarations(_settings), do: {:ok, isolation: :contained}
+
+  @impl true
+  def init(_settings, context), do: %{width: elem(context.size, 0)}
+  @impl true
+  def delivery(value, _slot, _delivery), do: value
+  @impl true
+  def size(value, {width, _height}), do: %{value | width: width}
+  @impl true
+  def bound(value, _name, _new), do: value
+
+  @impl true
+  def segments(%{width: width}),
+    do:
+      {"d#{width}",
+       [{"axis", "d1", <<1, 2, 3>>}, {"marks", "d#{width}", ["w", [rem(width, 256)]]}]}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: %{mode: :socketless}} = assigns),
+    do: {:safe, ["<p>A strip</p>", stream(assigns.context.instance, segments(assigns.value))]}
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "<p>A strip</p>")
+
+  # The stream element as macaw_live renders it (macaw_live 05 §9.1), every segment base64.
+  def stream(instance, {token, segments}) do
+    entries =
+      for {key, t, bytes} <- segments,
+          do:
+            ~s(<i data-k="#{key}" data-t="#{t}" data-c="#{Base.encode64(IO.iodata_to_binary(bytes))}"></i>)
+
+    ~s(<div data-mw-stream="#{instance}" data-mw-token="#{token}" hidden>#{entries}</div>)
+  end
+end
+
+defmodule Macaw.Component.Test.Broken.Segments do
+  @moduledoc false
+  # A contained component whose segments/1 is broken as its "flaw" setting says: "shape"
+  # answers no drawing, "impure" a new token each call, "token", "keys" and "bytes" a
+  # drawing its socketless render doesn't carry, and "missing" a render with no stream
+  # element. A value `%{answer: answer}` answers `answer`, to reach every malformed shape.
+  use Macaw.Component, name: "test.broken.segments", kinds: [:content]
+  alias Macaw.Component.Test.Honest.Strip
+
+  @flaws ~w(shape impure token keys bytes missing)
+
+  @impl true
+  def parameters, do: %{"flaw" => %{type: :category, values: @flaws, default: "shape"}}
+
+  @impl true
+  def declarations(_settings), do: {:ok, isolation: :contained}
+
+  @impl true
+  def init(settings, _context), do: %{flaw: settings["flaw"]}
+  @impl true
+  def delivery(value, _slot, _delivery), do: value
+  @impl true
+  def size(value, _size), do: value
+  @impl true
+  def bound(value, _name, _new), do: value
+
+  @drawing {"d2", [{"axis", "d1", "abc"}, {"marks", "d2", "def"}]}
+
+  @impl true
+  def segments(%{answer: answer}), do: answer
+  def segments(%{flaw: "shape"}), do: [{"axis", "d1", "abc"}]
+  def segments(%{flaw: "impure"}), do: {"d#{System.unique_integer([:positive])}", []}
+  def segments(_value), do: @drawing
+
+  @impl true
+  def render(:content, %{context: %{mode: :socketless, instance: instance}} = assigns),
+    do: {:safe, ["<p>Segments</p>", carried(assigns.value.flaw, instance)]}
+
+  def render(:content, _assigns), do: {:safe, "<p>Segments</p>"}
+
+  defp carried("missing", _instance), do: ""
+  defp carried("impure", instance), do: Strip.stream(instance, segments(%{flaw: "impure"}))
+  defp carried("token", instance), do: Strip.stream(instance, put_elem(@drawing, 0, "d9"))
+
+  defp carried("keys", instance),
+    do: Strip.stream(instance, {"d2", [{"marks", "d2", "def"}, {"axis", "d1", "abc"}]})
+
+  defp carried("bytes", instance),
+    do: Strip.stream(instance, {"d2", [{"axis", "d1", "abc"}, {"marks", "d3", "xyz"}]})
+
+  defp carried(_flaw, instance), do: Strip.stream(instance, @drawing)
+end

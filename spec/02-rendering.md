@@ -194,7 +194,7 @@ render(kind, assigns)            → markup     # assigns.value is the value
 - **The value is pure.** Equal inputs give equal values; a transition does no I/O, reads no clock and starts no process. Server work (a scene's simulation, a layout that takes time) is what the value computes, and its host decides where that runs.
 - **The process around the value is the host's:** under Macaw, `macaw_live`'s contained cell, heap-limited and restarted with a backoff, shown as `crashed` meanwhile; in an adopter's own host, whatever it uses (a LiveView's assigns, a test). The value never knows which. (visualize.md C13; dcotek_web.md C13.)
 - **The dispatch functions** `Macaw.Component.init/3`, `delivery/4`, `size/3` and `bound/4` call a contained component's transitions, refusing a `:pure` component with `ArgumentError`: the core calls them only on a module `contained?/1` holds for, so another is the caller's bug, an invariant the raises allowlist names (#33).
-- **Optional callbacks beside the four** (#54): initializing again from the value replaced (§7.1), ticks (§7.2), requests (§7.3) and the easing clock (§7.4). Their dispatch functions refuse a `:pure` component as the four do, and answer for a component without the callback as §7.1–§7.3 say, so a component that has none is contained as before.
+- **Optional callbacks beside the four** (#54): initializing again from the value replaced (§7.1), ticks (§7.2), requests (§7.3), the easing clock (§7.4) and the drawing's segments (§7.6). Their dispatch functions refuse a `:pure` component as the four do, and answer for a component without the callback as §7.1–§7.3 say, so a component that has none is contained as before.
 
 ```test:contained-transitions
 a contained component's value moves through init, delivery, size and bound, and the dispatch functions refuse a pure component
@@ -276,6 +276,25 @@ a value given the clock eases to a delivery's target from the clock's ms, draws 
 
 ```test:contained-crossing
 a contained value of 2,500 items' scene data reaches another process whole, and render reads it from assigns as given; held as binaries, its segments cross at a flat size that does not grow with their bytes
+```
+
+### 7.6 The drawing's segments {#components-contained-segments}
+
+**A contained value that draws binary records hands them to its runtime raw** (#70; [macaw_live 05 §9.1](https://github.com/dcoai/macaw_live/blob/main/spec/05-client.md#live-client-stream-seam)). A canvas drawing is binary, and markup carries text, so as base64 a live update pays a third more bytes, an encode and a decode. A runtime with a socket streams the bytes as binary frames instead, and reads them through the contract, so a component never depends on its runtime (macaw_compose 00 goal 6):
+
+- **`segments(value)`**, an optional callback of a `:contained` component, answers `{token, [{key, token, iodata}]}`: the drawing's token (a drawing token, [macaw_data 01 §8.1](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event-rules)) and its segments in drawing order, each the segment's key, the token of the drawing it last changed in, and its bytes, raw. Every token and key is a string of 1 to 255 bytes, and every key appears once.
+- **An unchanged segment keeps its token,** so a key and token a page already holds are the same bytes. A component never reuses a token for other bytes of one key.
+- **It is pure, and costs no more than the render it shadows:** it reads the segments the value already holds, as its render does, and encodes nothing. It is an answer, not a transition, so the value is unchanged.
+- **`Macaw.Component.segments(module, value)`** answers `{:ok, {token, segments}}`, `:none` for a component without `segments/1`, and `{:error, {:segments, faults}}` for an answer that is no drawing, every fault at once by path: a token or key that is no string of 1 to 255 bytes (`{[:token], _}`, `{[:segments, i, :key | :token], _}`), bytes that are no iodata (`{[:segments, i, :bytes], {:type, :iodata}}`), a key twice (`{[:segments, i], {:duplicate_key, key}}`), an entry that is no triple (`{[:segments, i], {:type, :segment}}`) or an answer of another shape (`{[], {:type, :drawing}}`). It refuses a `:pure` component as the transitions do.
+- **The markup carries the same drawing.** A socketless render, the first render of a live page, carries the drawing whole, so the page is complete without a socket: one stream element for its instance, `<div data-mw-stream="<instance>" data-mw-token="<token>" hidden>`, holding one `<i data-k="<key>" data-t="<token>" data-c="<base64>">` per segment in drawing order, its bytes as padded standard base64. A live render carries none: under `macaw_live` the runtime renders the cell's stream element after the component's render and decides each segment's carrier. Neutral and print renders carry no drawing token (§3), so none either.
+- **The kit holds the two together** (04 §2, `:contained`): a component exporting `segments/1` answers a drawing, the same for equal values, and each kind's socketless render carries exactly that drawing in its stream element.
+
+```test:contained-segments
+segments/2 answers a component's drawing, :none for a contained component without segments/1, and every fault of a malformed answer at once: a token or key that is no string of 1 to 255 bytes, a key twice, bytes that are no iodata, an entry that is no triple and an answer of another shape; a pure component is refused
+```
+
+```test:contained-segments-kit
+a component whose segments/1 matches its socketless render's stream element passes; a malformed or impure answer, a render without the stream element, or one carrying another token, other keys or other bytes, is a contained finding that formats as a line
 ```
 
 ## 8. The client protocols {#components-client}

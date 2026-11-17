@@ -7,7 +7,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
     alias Macaw.Component
     alias Macaw.Component.{Client, Context, Drawn, Mode}
-    alias Macaw.Component.Conformance.{Html, Render}
+    alias Macaw.Component.Conformance.{Html, Render, Segments}
     alias Macaw.Data.{Delivery, Schema, Table}
 
     @composite_roles ~w(grid tree tablist listbox radiogroup toolbar)
@@ -985,7 +985,15 @@ if Code.ensure_loaded?(LazyHTML) do
         unpaired_tick(module) ++
         reinit(module, settings, context, value, draw) ++
         tick(module, Render.value(module, fixture, settings, context, 0), draw) ++
-        Enum.flat_map(declarations.requests, &request(module, value, &1, fixture, draw))
+        Enum.flat_map(declarations.requests, &request(module, value, &1, fixture, draw)) ++
+        Segments.findings(
+          module,
+          info.kinds,
+          Render.context(opts, fixture, mode: :socketless),
+          settings,
+          declarations,
+          value
+        )
     end
 
     defp draw(module, info, context, settings, declarations, value) do

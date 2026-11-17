@@ -69,6 +69,15 @@ defmodule Macaw.Component do
   """
   @type request :: {name :: String.t(), payload :: term()}
 
+  @typedoc """
+  One segment of a contained value's drawing (spec/02 §7.6): `{key, token, bytes}`, the
+  segment's key, the token of the drawing it last changed in, and its bytes, raw.
+  """
+  @type segment :: {key :: String.t(), token :: String.t(), iodata()}
+
+  @typedoc "A contained value's drawing (spec/02 §7.6): its token and its segments in order."
+  @type drawing :: {token :: String.t(), [segment()]}
+
   @callback parameters() :: %{String.t() => Parameter.t()}
   @callback declarations(settings :: %{String.t() => term()}) ::
               {:ok, keyword() | map()} | {:error, [fault()]}
@@ -101,6 +110,7 @@ defmodule Macaw.Component do
   @callback tick(value(), ms :: integer()) :: value()
   @callback clock(value(), ms :: integer()) :: value()
   @callback request(value(), request()) :: {answer :: term(), value()}
+  @callback segments(value()) :: drawing()
 
   @optional_callbacks budget: 3,
                       budget: 4,
@@ -116,7 +126,8 @@ defmodule Macaw.Component do
                       tick_interval: 1,
                       tick: 2,
                       clock: 2,
-                      request: 2
+                      request: 2,
+                      segments: 1
 
   defmacro __using__(opts) do
     info =
@@ -727,6 +738,87 @@ defmodule Macaw.Component do
       {:error, :no_request}
     end
   end
+
+  @doc """
+  A contained value's drawing as raw keyed segments (spec/02 §7.6), the bytes a runtime
+  streams in place of the base64 its render carries: `{:ok, {token, segments}}`, `:none`
+  for a component without `segments/1`, and `{:error, {:segments, faults}}` for an answer
+  that is no drawing, every fault at once, ordered by path: `{[:token], _}`, or
+  `{[:segments, i, field], _}` with `field` `:key`, `:token` or `:bytes`, for a name that
+  is no string (`{:type, :string}`) or longer than 255 bytes (`{:too_long, 255}`) and bytes
+  that are no iodata (`{:type, :iodata}`); `{[:segments, i], {:duplicate_key, key}}` for a
+  key a segment before it has; `{[:segments, i], {:type, :segment}}` for an entry that is
+  no triple; and `{[], {:type, :drawing}}` for an answer of another shape.
+  """
+  @spec segments(module(), value()) ::
+          {:ok, drawing()} | :none | {:error, {:segments, [fault(), ...]}}
+  def segments(module, value) do
+    if exported?(contained!(module), :segments, 1),
+      do: drawing(module.segments(value)),
+      else: :none
+  end
+
+  @max_name 255
+
+  defp drawing({_token, segments} = drawing) when is_list(segments) do
+    if List.improper?(segments), do: not_drawing(), else: drawing_faults(drawing)
+  end
+
+  defp drawing(_other), do: not_drawing()
+
+  defp not_drawing, do: {:error, {:segments, [{[], {:type, :drawing}}]}}
+
+  defp drawing_faults({token, segments} = drawing) do
+    {faults, _keys} =
+      segments
+      |> Enum.with_index()
+      |> Enum.reduce({name([:token], token), MapSet.new()}, &segment_faults/2)
+
+    case faults do
+      [] -> {:ok, drawing}
+      faults -> {:error, {:segments, Enum.sort_by(faults, &elem(&1, 0))}}
+    end
+  end
+
+  defp segment_faults({{key, token, bytes}, i}, {faults, keys}) do
+    at = [:segments, i]
+    duplicate = if MapSet.member?(keys, key), do: [{at, {:duplicate_key, key}}], else: []
+
+    found =
+      name(at ++ [:key], key) ++
+        name(at ++ [:token], token) ++ iodata(at ++ [:bytes], bytes) ++ duplicate
+
+    {faults ++ found, MapSet.put(keys, key)}
+  end
+
+  defp segment_faults({_other, i}, {faults, keys}),
+    do: {faults ++ [{[:segments, i], {:type, :segment}}], keys}
+
+  # A drawing's token or a segment's key or token: a string of 1 to 255 bytes, as a
+  # runtime's frame header holds it.
+  defp name(path, value) when is_binary(value) and value != "" do
+    if byte_size(value) <= @max_name, do: [], else: [{path, {:too_long, @max_name}}]
+  end
+
+  defp name(path, _value), do: [{path, {:type, :string}}]
+
+  defp iodata(path, bytes), do: if(iodata?(bytes), do: [], else: [{path, {:type, :iodata}}])
+
+  # Whether a term is iodata, walked without raising, as `IO.iodata_length/1` reads it.
+  defp iodata?(bytes) when is_binary(bytes), do: true
+  defp iodata?([]), do: true
+
+  defp iodata?([byte | rest]) when is_integer(byte) and byte >= 0 and byte <= 255,
+    do: iodata_tail?(rest)
+
+  defp iodata?([part | rest]) when is_binary(part) or is_list(part),
+    do: iodata?(part) and iodata_tail?(rest)
+
+  defp iodata?(_other), do: false
+
+  defp iodata_tail?(tail) when is_binary(tail), do: true
+  defp iodata_tail?(tail) when is_list(tail), do: iodata?(tail)
+  defp iodata_tail?(_other), do: false
 
   # The core calls the transitions only on a module contained?/1 holds for; another is the
   # caller's bug, refused by name (an :invariant of ci/raises_allowlist.exs).
