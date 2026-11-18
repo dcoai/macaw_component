@@ -722,6 +722,188 @@ defmodule Macaw.Component.RenderingTest do
     assert_raise ArgumentError, fn -> Client.event(context(), "sort", target: "x") end
   end
 
+  # event/3's attributes as a component's markup holds them.
+  defp rendered(attrs),
+    do: attrs |> Phoenix.HTML.attributes_escape() |> Phoenix.HTML.safe_to_string()
+
+  # A DateTime at `unix` microseconds, in a zone `offset` seconds east of UTC, written to
+  # `precision` digits: the wire writes each in UTC.
+  defp at_offset(unix, offset, precision) do
+    {:ok, utc} = DateTime.from_unix(unix, :microsecond)
+    {us, _} = utc.microsecond
+    utc = %{utc | microsecond: {us, precision}}
+
+    if offset == 0 do
+      utc
+    else
+      local = NaiveDateTime.add(DateTime.to_naive(utc), offset)
+
+      %DateTime{
+        year: local.year,
+        month: local.month,
+        day: local.day,
+        hour: local.hour,
+        minute: local.minute,
+        second: local.second,
+        microsecond: {us, precision},
+        time_zone: "Etc/Test",
+        zone_abbr: "TST",
+        utc_offset: offset,
+        std_offset: 0
+      }
+    end
+  end
+
+  defp wire_time do
+    gen(
+      all(
+        unix <- integer(0..4_102_444_800_000_000),
+        offset <- member_of([0, 0, 3600, -18_000, 19_800]),
+        precision <- integer(0..6)
+      ),
+      do: at_offset(unix, offset, precision)
+    )
+  end
+
+  # Strings with the characters HTML and JSON escape, and some that neither does.
+  defp wire_string,
+    do:
+      one_of([
+        string(:printable, max_length: 8),
+        member_of(["", "a<b", ~s(say "hi"), "x & y", "it's", "\\", "\n", "é", "😀", "</td>"])
+      ])
+
+  defp wire_scalar,
+    do:
+      one_of([
+        wire_string(),
+        integer(),
+        float(),
+        boolean(),
+        constant(nil),
+        wire_time()
+      ])
+
+  defp wire_value do
+    leaf =
+      one_of([
+        wire_scalar(),
+        tuple({float(), float()}),
+        tuple({integer(-180..180), integer(-90..90)}),
+        map(tuple({integer(0..255), integer(0..255), integer(0..255)}), fn {r, g, b} ->
+          %Macaw.Layers.Color{r: r * 1.0, g: g * 1.0, b: b * 1.0, opacity: 1.0}
+        end)
+      ])
+
+    tree(leaf, fn child ->
+      one_of([list_of(child, max_length: 4), map_of(wire_string(), child, max_length: 4)])
+    end)
+  end
+
+  # An identity map, now and then past 32 keys, where a map is no longer kept sorted.
+  defp wire_identity,
+    do:
+      one_of([
+        map_of(wire_string(), wire_scalar(), max_length: 4),
+        map_of(string(:alphanumeric, min_length: 1), wire_scalar(),
+          min_length: 33,
+          max_length: 40
+        )
+      ])
+
+  @tag verifies: "client-row-events"
+  property "client-row-events: a row's attributes are event/3's bytes for any value and identity" do
+    check all(
+            mode <- member_of(Mode.all()),
+            instance <- string([?a..?z, ?0..?9, ?-, ?_], min_length: 1, max_length: 12),
+            name <- one_of([wire_string() |> filter(&(&1 != "")), constant("select")]),
+            value <- one_of([constant(:none), wire_value()]),
+            identity <- one_of([constant(:none), wire_identity()]),
+            flipped <- boolean()
+          ) do
+      ctx = context(mode: mode, instance: instance)
+      given = [value: value, identity: identity] |> Enum.reject(&(elem(&1, 1) == :none))
+      opts = if flipped, do: Enum.reverse(given), else: given
+      events = Client.events(ctx, name)
+
+      assert IO.iodata_to_binary(Client.row_event(events, opts)) ==
+               rendered(Client.event(ctx, name, opts))
+    end
+  end
+
+  @tag verifies: "client-row-events"
+  test "client-row-events: a builder per render, a row's iodata, inert where events don't work, and event/3's wrong calls" do
+    events = Client.events(context(), "select")
+    row = Client.row_event(events, value: "p50", identity: %{"host" => "api"})
+
+    assert IO.iodata_to_binary(row) ==
+             rendered(
+               Client.event(context(), "select", value: "p50", identity: %{"host" => "api"})
+             )
+
+    # One builder serves every row of the render.
+    for host <- ["a", "b<c"] do
+      assert IO.iodata_to_binary(Client.row_event(events, identity: %{"host" => host})) ==
+               rendered(Client.event(context(), "select", identity: %{"host" => host}))
+    end
+
+    for mode <- [:neutral, :print] do
+      assert context(mode: mode) |> Client.events("select") |> Client.row_event(value: "p50") ==
+               []
+    end
+
+    # The wrong calls event/3 refuses, refused too. (Built at runtime, so the type checker
+    # can't see them.)
+    [date, atom] = Enum.shuffle([~D[2026-11-10]]) ++ Enum.shuffle([:p50])
+    [empty] = Enum.shuffle([""])
+    [theme, point] = Enum.shuffle([{:color, "accent"}]) ++ Enum.shuffle([{-73.5, 45.5}])
+
+    for bad <- [
+          [value: date],
+          [value: atom],
+          [value: %{atom => 1}],
+          [identity: %{"a" => [1]}],
+          [identity: %{"a" => date}],
+          [identity: %{atom => 1}],
+          [identity: [1]],
+          [value: theme],
+          [identity: %{"at" => point}],
+          [target: "x"],
+          [value: 1, value: 2]
+        ] do
+      assert_raise FunctionClauseError, fn -> Client.row_event(events, bad) end
+    end
+
+    assert_raise FunctionClauseError, fn -> Client.events(context(), empty) end
+    assert_raise FunctionClauseError, fn -> Client.events(context(), atom) end
+  end
+
+  @tag verifies: "client-row-events-cost"
+  test "client-row-events-cost: 1,000 rows cost a fraction of event/3's" do
+    ctx = context(instance: "status-table")
+    hosts = for i <- 1..1000, do: "host-#{i}"
+
+    {old, old_rows} =
+      Work.gate(fn ->
+        for h <- hosts,
+            do: rendered(Client.event(ctx, "select", value: h, identity: %{"host" => h}))
+      end)
+
+    {new, new_rows} =
+      Work.gate(fn ->
+        events = Client.events(ctx, "select")
+        for h <- hosts, do: Client.row_event(events, value: h, identity: %{"host" => h})
+      end)
+
+    assert IO.iodata_to_binary(new_rows) == IO.iodata_to_binary(old_rows)
+
+    # Counted 2026-11-18 (#80): 1,000 rows each with a string value and a one-key
+    # identity, 109,771 reductions as row_event/2's iodata, 377,690 as event/3's
+    # attributes rendered to a string. A third leaves room for the runtime's drift.
+    assert new <= 130_000, "1,000 rows: #{new} reductions"
+    assert new * 3 <= old, "1,000 rows: #{new} reductions, event/3 #{old}"
+  end
+
   @tag verifies: "client-attributes"
   test "the client attributes are rendered from the declarations, and only from them" do
     {:ok, d} =

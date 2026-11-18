@@ -206,7 +206,7 @@ defmodule Macaw.Component.Test.Broken do
             duplicate_id unstable_id unprefixed_id blank_drawn bad_budget bad_order
             bad_action wire_everywhere undeclared_wire foreign_wire bad_wire blank_reduced
             unstable_ratio undeclared_request foreign_instance bad_requests bad_reducer
-            falling_budget falling_reducer blank_locale)
+            falling_budget falling_reducer blank_locale undeclared_rows foreign_rows)
 
   def flaws, do: @flaws
 
@@ -223,7 +223,8 @@ defmodule Macaw.Component.Test.Broken do
   def declarations(%{"flaw" => "reads_bindable", "mood" => mood}), do: {:ok, events: [mood]}
 
   # A wire naming a declared event, from another instance.
-  def declarations(%{"flaw" => "foreign_wire"}), do: {:ok, events: ["pick"]}
+  def declarations(%{"flaw" => flaw}) when flaw in ["foreign_wire", "foreign_rows"],
+    do: {:ok, events: ["pick"]}
 
   # An action setting a parameter that isn't bindable.
   def declarations(%{"flaw" => "bad_action"}),
@@ -338,6 +339,10 @@ defmodule Macaw.Component.Test.Broken do
     do:
       ~s(<button type="button"#{Kit.wire(Client.event(%{ctx | instance: "other"}, "pick"))}>Go</button>)
 
+  # The two above through row_event/2 (#80): the kit reads a row's wire as event/3's.
+  defp extra("undeclared_rows", ctx), do: rows(Client.events(ctx, "ghost"))
+  defp extra("foreign_rows", ctx), do: rows(Client.events(%{ctx | instance: "other"}, "pick"))
+
   defp extra("blank_reduced", _ctx), do: ""
   defp extra("blank_locale", _ctx), do: ""
 
@@ -395,6 +400,8 @@ defmodule Macaw.Component.Test.Broken do
     do: ~s(<p id="#{Context.id(ctx, "u#{System.unique_integer([:positive])}")}">a</p>)
 
   defp extra("unprefixed_id", _ctx), do: ~s(<p id="fixed">a</p>)
+
+  defp rows(events), do: "<ul>" <> Macaw.Component.Test.Rows.buttons(events) <> "</ul>"
 end
 
 defmodule Macaw.Component.Test.Broken.Scene do
@@ -1177,5 +1184,47 @@ defmodule Macaw.Component.Test.Sorted do
       Enum.map_join(rows, "", fn row ->
         "<tr>" <> Enum.map_join(fields, "", &"<td>#{Table.get(row, &1)}</td>") <> "</tr>"
       end) <> "</tbody></table>"
+  end
+end
+
+defmodule Macaw.Component.Test.Rows do
+  @moduledoc false
+  # Two rows' buttons through Client.row_event/2, as a table of many rows renders them.
+  alias Macaw.Component.Client
+
+  def buttons(events) do
+    IO.iodata_to_binary(
+      for {host, i} <- [{"api", 1}, {"db <primary>", 2}] do
+        [
+          ~s(<li><button type="button"),
+          Client.row_event(events, value: i, identity: %{"host" => host}),
+          ~s(>Select ),
+          Phoenix.HTML.Engine.html_escape(host),
+          "</button></li>"
+        ]
+      end
+    )
+  end
+end
+
+defmodule Macaw.Component.Test.Honest.Rows do
+  @moduledoc false
+  # Content whose every row emits one declared event through Client.row_event/2 (#80).
+  use Macaw.Component, name: "test.honest.rows", kinds: [:content]
+  alias Macaw.Component.{Client, Context, Test.Kit}
+
+  @impl true
+  def declarations(_settings), do: {:ok, events: ["select"]}
+
+  @impl true
+  def render(:content, assigns) do
+    ctx = assigns.context
+    h = Context.heading(ctx, 0)
+
+    Kit.drawn_or(
+      assigns,
+      ~s(<section id="#{Context.id(ctx, "hosts")}"><#{h}>Hosts</#{h}><ul>) <>
+        Macaw.Component.Test.Rows.buttons(Client.events(ctx, "select")) <> "</ul></section>"
+    )
   end
 end

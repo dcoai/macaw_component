@@ -257,6 +257,20 @@ defmodule Macaw.Component.ConformanceTest do
     assert [{:settings, _}] = whats(findings)
   end
 
+  @tag verifies: "client-row-events-kit"
+  test "client-row-events-kit: the :declarations check reads a row's wire as event/3's" do
+    rows = [fixtures: [%{events: ["select"]}], now: @now]
+    assert Conformance.check(Honest.Rows, rows) == []
+
+    # Each flaw through row_event/2 is found as its event/3 twin is.
+    for {wire, row} <- [{"undeclared_wire", "undeclared_rows"}, {"foreign_wire", "foreign_rows"}] do
+      assert Enum.uniq(whats(broken(row, :declarations))) ==
+               Enum.uniq(whats(broken(wire, :declarations)))
+
+      assert broken(row, :declarations) != []
+    end
+  end
+
   @tag verifies: "kit-drawn-budget-contained"
   test "drawn states in every mode, budgets per slot and size, and contained values" do
     findings = broken("blank_drawn", :drawn)

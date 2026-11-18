@@ -173,6 +173,122 @@ defmodule Macaw.Component.Client do
       else: []
   end
 
+  @typedoc """
+  One render's builder of one event's attributes for many rows (spec/02 §8.3), from
+  `events/2`: the payload's fixed part, encoded and escaped once. Hand it to `row_event/2`.
+  """
+  @opaque events :: {:mw_events, iodata()} | :mw_inert
+
+  @doc """
+  A builder of `name`'s attributes for many rows of one render (spec/02 §8.3), for a
+  component that makes every row of a table or a list emit the same event with its own
+  `value:` and `identity:`. The instance and the name are the same for every row, so they
+  are encoded and HTML-escaped here, once; `row_event/2` encodes each row's own part.
+
+  It takes the context and the name as `event/3` does, and an empty or non-string name is
+  the same wrong call. In `:neutral` and `:print` it is inert, and every row's attributes
+  are empty.
+  """
+  @spec events(Context.t(), String.t()) :: events()
+  def events(%Context{mode: mode, instance: instance}, name)
+      when is_binary(name) and name != "" do
+    if Mode.allows?(mode, :events) do
+      fixed = ~s("instance":) <> JSON.encode!(instance) <> ~s(,"name":) <> JSON.encode!(name)
+      {:mw_events, Phoenix.HTML.Engine.html_escape(fixed)}
+    else
+      :mw_inert
+    end
+  end
+
+  # The rendered attributes' fixed text around the payload, escaped as
+  # Phoenix.HTML.attributes_escape/1 escapes event/3's pairs.
+  @head ~s( phx-click="mw-event" phx-value-mw="{)
+  @identity "&quot;identity&quot;:"
+  @value ",&quot;value&quot;:"
+
+  @doc """
+  One row's event attributes from `events/2`'s builder (spec/02 §8.3), rendered as iodata
+  to splice into a tag that a component builds as iodata: `["<button type=\\"button\\"",
+  Client.row_event(events, value: v, identity: id), ">"]`.
+
+  The bytes are those of `event/3`'s attributes for the same context, name, value and
+  identity once rendered with `Phoenix.HTML.attributes_escape/1`: a space, `phx-click`
+  and `phx-value-mw` holding the payload as escaped JSON, the same JSON. `value:` and
+  `identity:` are as `event/3` takes them and are written by the same encoding rule; each
+  may be left out, and they may come in either order. Another option or a value outside
+  the rule is the same wrong call as for `event/3`. An inert builder answers `[]` for
+  every row without encoding it.
+
+  Per row it builds no payload map and no attribute list, and validates no options: the
+  row's value and identity are encoded with `JSON.encode_to_iodata!/2` and escaped, and
+  the rest was built once by `events/2`. In HEEx, where markup is safe data, use
+  `event/3`.
+
+      iex> attrs = [instance: "status-table", size: {640, 400}, now: ~U[2026-11-10 12:00:00Z]]
+      iex> {:ok, context} = Macaw.Component.Context.new([mode: :live] ++ attrs)
+      iex> events = Macaw.Component.Client.events(context, "select")
+      iex> events |> Macaw.Component.Client.row_event(value: "a<b", identity: %{"host" => "a<b"}) |> IO.iodata_to_binary()
+      ~s( phx-click="mw-event" phx-value-mw="{&quot;identity&quot;:{&quot;host&quot;:&quot;a&lt;b&quot;},&quot;instance&quot;:&quot;status-table&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:&quot;a&lt;b&quot;}")
+      iex> {:ok, print} = Macaw.Component.Context.new([mode: :print] ++ attrs)
+      iex> print |> Macaw.Component.Client.events("select") |> Macaw.Component.Client.row_event(value: "a")
+      []
+  """
+  @spec row_event(events(), keyword()) :: iodata()
+  def row_event({:mw_events, fixed}, value: value, identity: identity),
+    do: [@head, @identity, row_identity(identity), ?,, fixed, @value, row_value(value), "}\""]
+
+  def row_event({:mw_events, fixed}, identity: identity, value: value),
+    do: [@head, @identity, row_identity(identity), ?,, fixed, @value, row_value(value), "}\""]
+
+  def row_event({:mw_events, fixed}, value: value),
+    do: [@head, fixed, @value, row_value(value), "}\""]
+
+  def row_event({:mw_events, fixed}, identity: identity),
+    do: [@head, @identity, row_identity(identity), ?,, fixed, "}\""]
+
+  def row_event({:mw_events, fixed}, []), do: [@head, fixed, "}\""]
+
+  def row_event(:mw_inert, opts) when is_list(opts), do: []
+
+  # A row's value and identity as escaped JSON, encoded by the rule data/1 and identity/1
+  # state, but written straight from the terms given: the encoders below are handed each
+  # term the encoder meets, so no map or list is rebuilt to be encoded.
+  defp row_value(value), do: value |> JSON.encode_to_iodata!(&data/2) |> escape()
+
+  defp row_identity(%{} = identity) when not is_struct(identity),
+    do: identity |> JSON.encode_to_iodata!(&identity/2) |> escape()
+
+  defp escape(json), do: json |> IO.iodata_to_binary() |> Phoenix.HTML.Engine.html_escape()
+
+  defp data(%DateTime{} = time, encoder), do: JSON.protocol_encode(time(time), encoder)
+  defp data(%Color{} = color, encoder), do: JSON.protocol_encode(Color.to_css(color), encoder)
+
+  defp data({lon, lat}, encoder) when is_number(lon) and is_number(lat),
+    do: JSON.protocol_encode([lon, lat], encoder)
+
+  defp data(value, encoder)
+       when is_binary(value) or is_number(value) or is_boolean(value) or is_nil(value) or
+              is_list(value),
+       do: JSON.protocol_encode(value, encoder)
+
+  defp data(%{} = map, encoder) when not is_struct(map),
+    do: map |> string_keys!() |> JSON.protocol_encode(encoder)
+
+  # The identity map itself, its values then encoded as scalars.
+  defp identity(%{} = map, _encoder) when not is_struct(map),
+    do: map |> string_keys!() |> JSON.protocol_encode(&scalar/2)
+
+  defp scalar(%DateTime{} = time, encoder), do: JSON.protocol_encode(time(time), encoder)
+
+  defp scalar(value, encoder)
+       when is_binary(value) or is_number(value) or is_boolean(value) or is_nil(value),
+       do: JSON.protocol_encode(value, encoder)
+
+  # A map's keys are strings, or no clause: the wire's contract, as data/1 and identity/1
+  # match it.
+  defp string_keys!(map),
+    do: :maps.fold(fn key, _value, map when is_binary(key) -> map end, map, map)
+
   @typedoc "What a context's link builder is handed (spec/02 §8.4): the event, as terms."
   @type link_event :: %{instance: String.t(), name: String.t(), value: term(), identity: term()}
 

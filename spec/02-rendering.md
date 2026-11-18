@@ -379,10 +379,27 @@ the package's files include priv, so the module ships on Hex
   - **What it takes:** `value:` is a string, a number, a boolean, `nil`, a `DateTime`, a point `{lon, lat}`, a literal color (`%Macaw.Layers.Color{}`), or a list or a string-keyed map of these; `identity:` is a string-keyed map of strings, numbers, booleans, `nil` and `DateTime`s.
   - **The encoding rule,** one spelling for each type whose term JSON can't hold: a `DateTime` is written as its ISO 8601 spelling in UTC, shifted there from another zone, keeping its precision (`"2026-11-10T12:00:00Z"`); a point as the list `[lon, lat]`; a literal color as its CSS hex, `Color.to_css/1` (`"#ff000080"`). Every other value is written as JSON has it. A theme color (`{:color, name}` and the like) has no wire form: it is resolved before it is sent. `emit` (§8.2) writes a browser `Date` the same way, so one spelling crosses the wire whichever side sends.
 - **A wrong call:** another struct, an atom, an empty or non-string name, or another option is the function's contract, a wrong call (`FunctionClauseError` or `ArgumentError`), as 00 §4 states.
-- **The kit checks it** (04 §2): `:modes` finds `phx-click` or a `phx-value-` attribute in neutral or print (`{:event_wire, element}`), and `:declarations` reads every rendered `phx-value-mw` in live and socketless: one that isn't such a JSON object is `{:bad_event_payload, text}`, a name the component doesn't declare `{:undeclared_event, name}`, and another instance than the context's `{:foreign_instance, id}`.
+- **Many rows, one event: `Client.events/2` and `Client.row_event/2`** (#80, for macaw#382's built-in table). A component that makes every row of a table or a list emit the same event, each row with its own value and identity, renders the same wire without building it whole per row:
+  - **`Client.events(context, name)`** answers the render's builder, an opaque `Client.events()`. The instance and the name are the same for every row, so it encodes and HTML-escapes the payload's fixed part, `"instance"` and `"name"`, once. It takes the context and the name as `event/3` does. In `:neutral` and `:print` the builder is inert.
+  - **`Client.row_event(events, value: v, identity: id)`** answers one row's attributes as iodata, to splice into a tag a component builds as iodata: `["<button type=\"button\"", Client.row_event(events, value: v, identity: id), ">"]`. `value:` and `identity:` are as `event/3` takes them, written by the same encoding rule. Either may be left out, and they may come in either order. An inert builder answers `[]` for every row without encoding it.
+  - **The bytes are `event/3`'s.** A row's attributes are exactly `event/3`'s for the same context, name, value and identity once rendered with `Phoenix.HTML.attributes_escape/1`: a space, then `phx-click="mw-event"` and `phx-value-mw` holding the same JSON, escaped. The wire is one wire, and the host's inbound edge can't tell which form wrote it.
+  - **Per row it does only the row's work.** Each row's value and identity are encoded with `JSON.encode_to_iodata!/2`, straight from the terms given, and escaped. No payload map, attribute list or binary of the whole is built, and no options are validated. Another option, or a value or identity outside the rule, is the same wrong call as for `event/3`, a `FunctionClauseError`. In HEEx, where markup is safe data, a component uses `event/3`.
+- **The kit checks it** (04 §2): `:modes` finds `phx-click` or a `phx-value-` attribute in neutral or print (`{:event_wire, element}`), and `:declarations` reads every rendered `phx-value-mw` in live and socketless, whether `event/3` or `row_event/2` wrote it: one that isn't such a JSON object is `{:bad_event_payload, text}`, a name the component doesn't declare `{:undeclared_event, name}`, and another instance than the context's `{:foreign_instance, id}`.
 
 ```test:client-events
 event/3 answers phx-click mw-event and a JSON phx-value-mw in live and socketless, with the context's instance and the value and identity given, keeping names' case and a map's shape, a DateTime in value or identity written as its UTC ISO 8601 spelling from any zone, a point as [lon, lat] and a literal color as its CSS hex, and nothing in neutral and print; another struct, a theme color or an atom is a wrong call
+```
+
+```test:client-row-events
+row_event/2 answers, for any value and identity, either left out and in either order, in every mode, the bytes event/3's attributes render to; events/2's builder serves every row of a render, is inert in neutral and print, and both refuse event/3's wrong calls
+```
+
+```test:client-row-events-cost
+1,000 rows' attributes through row_event/2 cost a bounded count of reductions, under a third of event/3's rendered
+```
+
+```test:client-row-events-kit
+the kit's declarations check passes a component whose rows emit a declared event through row_event/2, and finds an undeclared event or a foreign instance through it as through event/3
 ```
 
 ### 8.4 Event links {#components-client-links}
