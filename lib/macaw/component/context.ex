@@ -155,6 +155,37 @@ defmodule Macaw.Component.Context do
   def new(%{} = attrs) when not is_struct(attrs),
     do: :maps.fold(&judge/3, {blank(), %{}, 0}, attrs) |> answer()
 
+  @doc """
+  A context from parts a host has already judged (#86): a keyword list or a map of the
+  fields, built into the context without judging any of them again. It trusts its caller.
+  Every given field must be one `new/1` would keep, the four required fields among them,
+  as a host's own validation produced them; this constructor checks none of it. For such
+  input it answers the context `new/1` answers, its defaults filled in the same way: the
+  theme `Macaw.Layers.Theme.default()` when none is given, and preferences that leave
+  `locale` out carrying `Macaw.Data.Format.Locale.english()`.
+
+  Use it where the host builds a context per cell per render from parts it validated
+  once, such as a cell's bindings and schemas; anything else goes through `new/1`, which
+  judges every field. A field outside `fields/0` is a programming error in the caller.
+
+      iex> attrs = [mode: :live, instance: "chart-1", size: {640, 400}, now: ~U[2026-10-28 12:00:00Z], bindings: %{"points" => %{"x" => "t"}}]
+      iex> {:ok, Macaw.Component.Context.validated(attrs)} == Macaw.Component.Context.new(attrs)
+      true
+  """
+  @spec validated(keyword() | map()) :: t()
+  def validated(attrs) when is_list(attrs), do: attrs |> trusted(blank()) |> defaulted()
+
+  def validated(%{} = attrs) when not is_struct(attrs),
+    do:
+      :maps.fold(fn key, value, context -> put(context, key, value) end, blank(), attrs)
+      |> defaulted()
+
+  defp trusted([{key, value} | rest], context), do: trusted(rest, put(context, key, value))
+  defp trusted([], context), do: context
+
+  defp defaulted(%__MODULE__{theme: nil} = context), do: %{context | theme: Theme.default()}
+  defp defaulted(context), do: context
+
   # One pass over the given fields (#79): each is judged once and put in the context as it
   # is met, with no map of the attributes built first. `faults` holds each faulting field's
   # faults by its key, so a key a keyword list repeats is judged by its last value, the

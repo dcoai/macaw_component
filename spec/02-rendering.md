@@ -23,7 +23,7 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
 
 ## 2. The context {#components-context}
 
-`%Macaw.Component.Context{}`, built by `Macaw.Component.Context.new/1` from a keyword list or a map, every fault at once:
+`%Macaw.Component.Context{}`, built by `Macaw.Component.Context.new/1` from a keyword list or a map, every fault at once (or by `Context.validated/1` from parts a host already judged, below):
 
 | Field | Value | Default |
 |---|---|---|
@@ -59,6 +59,7 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
   - **`Context.selected?(context, row)`** answers whether a row holds the selection, so no component re-implements the match: for every entry, one of its fields holds the entry's value (`==`), read by either spelling as `Macaw.Data.Table.get/2` reads it. A row matches an entry by any of its fields, so a linked field holds it as the canonical one does, and a composite identity needs every entry to match. With no selection no row holds it. A component showing the selection draws a row that holds it `:selected` and every other `:muted`; one holding none draws as before.
 - **`Context.id(context, local)`** is an element id unique to the instance, `"<instance>-<local>"`, `local` a non-empty string of letters, digits, `-` and `_`, else `ArgumentError`: the local part is the component's own literal, so a wrong one is the component's bug, an invariant the raises allowlist names and the kit's `:ids` check finds (#33); so two instances never share an id and an id is stable across renders (§5).
 - **`Context.new/1` does only the work its given fields need** (#79). A host builds a context for every cell on every render, so the cost is paid per cell. It walks what it is given once, judging each given field once as it puts it in, and evaluates `Theme.default()` only for a valid context given no theme. A keyword list that repeats a key is judged by its last value, the one the context keeps. Its faults are the same whatever the order, and whether it is given a keyword list or a map.
+- **`Context.validated/1` builds a context from parts the host already judged** (#86, for macaw#409), without judging them again. It trusts its caller: given a keyword list or a map of fields `new/1` would keep, the four required among them, it answers the context `new/1` answers for them, its defaults filled in the same way, and checks nothing. A host whose own validation already judged a cell's parts (on a page the core, which checks each cell's bindings and schemas once and stores them) builds each render's context with it, so no render pays for that judgment again. Everything else goes through `new/1`, which keeps its full judgment; the conformance kit builds its contexts with `new/1`. A field outside `Context.fields/0` is a programming error in the caller.
 
 ```test:context-new
 a context defaults its font size, level, theme and preferences; every bad field is a fault at once; an unknown field is a fault
@@ -66,6 +67,14 @@ a context defaults its font size, level, theme and preferences; every bad field 
 
 ```test:context-new-cost
 Context.new/1 given a theme never evaluates Theme.default/0 and costs a bounded count of reductions; a keyword list or a map, in any order and with a key repeated, answers the faults of the values it keeps
+```
+
+```test:context-validated
+for valid parts, in any order, as a keyword list or a map, with a key repeated, Context.validated/1 answers the context Context.new/1 answers, its defaults filled the same way
+```
+
+```test:context-validated-cost
+Context.validated/1 given a cell's bindings and schemas costs a bounded count of reductions, under a third of Context.new/1's for the same parts
 ```
 
 ```test:context-bindings

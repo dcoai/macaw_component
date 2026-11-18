@@ -310,6 +310,98 @@ defmodule Macaw.Component.RenderingTest do
     end
   end
 
+  # Bindings and schemas as a host's validation leaves them: any slots, roles and fields.
+  defp valid_bindings,
+    do:
+      map_of(
+        id_name(),
+        map_of(id_name(), one_of([id_name(), list_of(id_name(), min_length: 1)])),
+        max_length: 4
+      )
+
+  defp valid_schemas(schema), do: map_of(id_name(), constant(schema), max_length: 4)
+
+  @tag verifies: "context-validated"
+  property "context-validated: for valid parts, in any order, as a list or a map, validated/1 is the context new/1 answers" do
+    assert Code.ensure_loaded?(Context) and function_exported?(Context, :validated, 1),
+           "Context.validated/1 builds a context from validated parts"
+
+    theme = Macaw.Layers.Theme.default()
+    schema = Macaw.Data.Schema.new!(%{"t" => %{type: :time, label: "Time"}})
+    value = fn v -> if v == :theme, do: theme, else: v end
+    optional = Keyword.drop(@judged, Keyword.keys(@required) ++ [:bindings, :schemas])
+
+    check all(
+            picks <- fixed_list(Enum.map(optional, fn _ -> boolean() end)),
+            bindings <- one_of([constant(:absent), valid_bindings()]),
+            schemas <- one_of([constant(:absent), valid_schemas(schema)]),
+            repeated <- member_of(Keyword.keys(@required)),
+            seed <- integer()
+          ) do
+      given =
+        for {{key, {good, _bad, _faults}}, true} <- Enum.zip(optional, picks),
+            do: {key, value.(good)}
+
+      parts =
+        for {key, v} <- [bindings: bindings, schemas: schemas], v != :absent, do: {key, v}
+
+      :rand.seed(:exsss, {seed, 1, 2})
+      # A repeated key is a valid keyword list too: both constructors keep its last value.
+      list =
+        [{repeated, Keyword.fetch!(@required, repeated)}] ++
+          Enum.shuffle(@required ++ given ++ parts)
+
+      for attrs <- [list, Map.new(list)] do
+        assert {:ok, Context.validated(attrs)} == Context.new(attrs)
+      end
+    end
+  end
+
+  @tag verifies: "context-validated-cost"
+  test "context-validated-cost: building from validated parts costs less than judging them, and is bounded" do
+    assert Code.ensure_loaded?(Context) and function_exported?(Context, :validated, 1),
+           "Context.validated/1 builds a context from validated parts"
+
+    theme = Macaw.Layers.Theme.default()
+
+    schema =
+      Macaw.Data.Schema.new!(%{
+        "t" => %{type: :time},
+        "in" => %{type: :number, unit: "By"},
+        "out" => %{type: :number, unit: "By"}
+      })
+
+    # A cell as macaw renders one: its env, and the bindings and schemas of three slots.
+    cell =
+      @required ++
+        [
+          heading_level: 3,
+          theme: theme,
+          preferences: %{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}},
+          bindings: %{
+            "points" => %{"x" => "t", "y" => ["in", "out"]},
+            "events" => %{"time" => "t", "label" => "in"},
+            "totals" => %{"value" => "out"}
+          },
+          schemas: %{"points" => schema, "events" => schema, "totals" => schema},
+          link: nil
+        ]
+
+    # Counted 2026-11-18 (#86): new/1 353 reductions, validated/1 52; as a map 380 and
+    # 89. The bounds leave a sixth for the runtime's drift; validated/1 must stay under a
+    # third of new/1's, whose judgment of the bindings and schemas it skips.
+    assert {judged, {:ok, context}} = Work.gate(fn -> Context.new(cell) end)
+    assert {trusted, ^context} = Work.gate(fn -> Context.validated(cell) end)
+    assert trusted <= 62, "Context.validated/1: #{trusted} reductions"
+    assert trusted * 3 <= judged, "validated/1 #{trusted} reductions, new/1 #{judged}"
+
+    map = Map.new(cell)
+    assert {judged, {:ok, context}} = Work.gate(fn -> Context.new(map) end)
+    assert {trusted, ^context} = Work.gate(fn -> Context.validated(map) end)
+    assert trusted <= 105, "Context.validated/1 given a map: #{trusted} reductions"
+    assert trusted * 3 <= judged, "given a map, validated/1 #{trusted}, new/1 #{judged}"
+  end
+
   defp locale(:preferences, p), do: Map.put(p, :locale, Locale.english())
   defp locale(_key, v), do: v
 
