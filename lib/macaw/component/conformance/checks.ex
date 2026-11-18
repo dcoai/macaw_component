@@ -7,7 +7,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
     alias Macaw.Component
     alias Macaw.Component.{Client, Context, Drawn, Mode}
-    alias Macaw.Component.Conformance.{Html, Render, Segments}
+    alias Macaw.Component.Conformance.{Html, Render, Segments, Selection}
     alias Macaw.Data.{Delivery, Schema, Table}
 
     @composite_roles ~w(grid tree tablist listbox radiogroup toolbar)
@@ -140,7 +140,7 @@ if Code.ensure_loaded?(LazyHTML) do
         tree = Render.render(module, kind, assigns)
         {{fixture.name, kind, mode}, tree, state}
       end
-      |> Enum.reject(fn {_where, tree, _state} -> readable?(tree) end)
+      |> Enum.reject(fn {_where, tree, _state} -> Html.readable?(tree) end)
       |> Enum.map(fn {where, _tree, state} -> {where, {:blank, state}} end)
     end
 
@@ -196,6 +196,9 @@ if Code.ensure_loaded?(LazyHTML) do
 
       rendered ++ carried
     end
+
+    # :selection — a pure component renders under a selection, and as before under none.
+    defp what(:selection, module, opts), do: Selection.findings(module, opts)
 
     # :bindings — a fixture's bound fields renamed render the same, once names are restored.
     defp what(:bindings, module, opts) do
@@ -735,13 +738,6 @@ if Code.ensure_loaded?(LazyHTML) do
 
     # -- drawn ----------------------------------------------------------------------------
 
-    defp readable?(tree) do
-      all = Html.elements(tree)
-
-      Html.text(tree) != "" or
-        Enum.any?(all, &(Html.attr(&1, "role") == "img" and Html.named?(&1, all)))
-    end
-
     # -- order ----------------------------------------------------------------------------
 
     # An order the slot refuses, or that a fixture's bindings for the slot don't resolve.
@@ -953,7 +949,7 @@ if Code.ensure_loaded?(LazyHTML) do
     # A render under another ratio, motion or locale reads, and is the same for the same
     # assigns.
     defp context_rule(tree, again, probe) do
-      blank = if readable?(tree), do: [], else: [{:blank_under, probe}]
+      blank = if Html.readable?(tree), do: [], else: [{:blank_under, probe}]
       blank ++ if(tree == again, do: [], else: [{:unstable_under, probe}])
     end
 

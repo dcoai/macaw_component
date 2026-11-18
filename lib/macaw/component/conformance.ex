@@ -46,7 +46,8 @@ if Code.ensure_loaded?(LazyHTML) do
       :order,
       :contained,
       :bindings,
-      :context
+      :context,
+      :selection
     ]
 
     # Check sets by name, in order: `{set, checks}`.
@@ -62,7 +63,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
         iex> Macaw.Component.Conformance.checks()
         [:declarations, :kinds, :modes, :delivery, :headings, :names, :keyboard, :colors, :ids,
-         :drawn, :budget, :order, :contained, :bindings, :context]
+         :drawn, :budget, :order, :contained, :bindings, :context, :selection]
     """
     @spec checks() :: [atom(), ...]
     def checks, do: @checks
@@ -290,6 +291,9 @@ if Code.ensure_loaded?(LazyHTML) do
 
     defp words({:foreign_instance, id}),
       do: "an event wire names instance #{inspect(id)}, not its context's"
+
+    defp words({:changed_under, {:selection, nil}}),
+      do: "renders otherwise under selection: nil than in a context built without it"
 
     defp words(other), do: inspect(other)
 

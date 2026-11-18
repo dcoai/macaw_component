@@ -88,7 +88,8 @@ defmodule Macaw.Component.RenderingTest do
                :now,
                :bindings,
                :schemas,
-               :link
+               :link,
+               :selection
              ]
 
     assert {:error, faults} =
@@ -239,7 +240,10 @@ defmodule Macaw.Component.RenderingTest do
       {%{"s" => %{"x" => "t"}}, %{"" => 1},
        [{[:bindings, ""], :bad_name}, {[:bindings, ""], :not_a_map}]},
     schemas: {%{}, :x, [{[:schemas], :not_a_map}]},
-    link: {nil, :link, [{[:link], :not_a_function}]}
+    link: {nil, :link, [{[:link], :not_a_function}]},
+    selection:
+      {[%{fields: ["id"], value: 1}], [%{fields: [], value: 1}],
+       [{[:selection], :not_a_selection}]}
   ]
 
   @tag verifies: "context-new-cost"
@@ -308,6 +312,120 @@ defmodule Macaw.Component.RenderingTest do
 
   defp locale(:preferences, p), do: Map.put(p, :locale, Locale.english())
   defp locale(_key, v), do: v
+
+  # A field name, and a value an identity field holds: any term but nil, a list or a map
+  # that is no struct.
+  defp id_name, do: string(:alphanumeric, min_length: 1)
+
+  defp id_value,
+    do:
+      one_of([
+        string(:printable),
+        integer(),
+        float(),
+        boolean(),
+        filter(atom(:alphanumeric), &(&1 != nil)),
+        constant(@now),
+        tuple({float(), float()})
+      ])
+
+  defp id_entry, do: fixed_map(%{fields: list_of(id_name(), min_length: 1), value: id_value()})
+
+  # An entry the context refuses, each in one way.
+  defp bad_id_entry do
+    one_of([
+      map(id_value(), &%{fields: [], value: &1}),
+      map(id_value(), &%{fields: [""], value: &1}),
+      map(id_value(), &%{fields: [:id], value: &1}),
+      map(id_value(), &%{fields: "id", value: &1}),
+      map(id_value(), &%{fields: ["id" | "key"], value: &1}),
+      constant(%{fields: ["id"]}),
+      map(id_value(), &%{fields: ["id"], value: &1, extra: true}),
+      constant(%{fields: ["id"], value: nil}),
+      map(id_value(), &%{fields: ["id"], value: [&1]}),
+      map(id_value(), &%{fields: ["id"], value: %{"id" => &1}}),
+      id_value()
+    ])
+  end
+
+  @tag verifies: "context-selection"
+  property "context-selection: nil by default, a selection kept, anything else not_a_selection" do
+    # A context built without it is the value it was: the field is nil, and nil given is
+    # the same context.
+    assert %{selection: nil} = context()
+    assert context(selection: nil) == context()
+    assert %{selection: nil} = struct(Context)
+
+    attrs = [mode: :live, instance: "a", size: {1, 1}, now: @now]
+
+    check all(entries <- list_of(id_entry(), min_length: 1)) do
+      assert {:ok, %{selection: ^entries}} = Context.new(attrs ++ [selection: entries])
+
+      assert {:ok, %{selection: ^entries}} =
+               Context.new(Map.new(attrs ++ [selection: entries]))
+    end
+
+    bad =
+      one_of([
+        constant([]),
+        id_value(),
+        constant(%{}),
+        map(id_entry(), &[&1 | :tail]),
+        bind(list_of(id_entry()), fn good ->
+          bind(bad_id_entry(), fn wrong ->
+            map(integer(0..length(good)), &List.insert_at(good, &1, wrong))
+          end)
+        end)
+      ])
+
+    check all(selection <- bad) do
+      assert Context.new(attrs ++ [selection: selection]) ==
+               {:error, [{[:selection], :not_a_selection}]}
+    end
+  end
+
+  # A row holding `value` at one of `fields`, by either spelling of the field's name, and
+  # every other of them holding something else.
+  defp holding(fields, value, at, atom?) do
+    for {field, i} <- Enum.with_index(fields), into: %{} do
+      key = if atom? and i == at, do: String.to_atom(field), else: field
+      {key, if(i == at, do: value, else: {:other, value})}
+    end
+  end
+
+  @tag verifies: "context-selected"
+  property "context-selected: a row matches an entry by any of its fields; a composite identity needs every entry" do
+    attrs = [mode: :live, instance: "a", size: {1, 1}, now: @now]
+
+    # Entries over disjoint fields, each held at one of them, by either spelling.
+    check all(
+            entries <- list_of(id_entry(), min_length: 1, max_length: 4),
+            picks <- list_of({integer(0..10), boolean()}, length: length(entries)),
+            missing <- integer(0..(length(entries) - 1))
+          ) do
+      entries =
+        for {%{fields: fields} = entry, i} <- Enum.with_index(entries),
+            do: %{entry | fields: Enum.uniq(Enum.map(fields, &"e#{i}-#{&1}"))}
+
+      assert {:ok, ctx} = Context.new(attrs ++ [selection: entries])
+
+      rows =
+        for {%{fields: fields, value: value}, {at, atom?}} <- Enum.zip(entries, picks),
+            do: holding(fields, value, rem(at, length(fields)), atom?)
+
+      row = Enum.reduce(rows, %{}, &Map.merge/2)
+      assert Context.selected?(ctx, row)
+
+      # One entry held at none of its fields: the row no longer holds the selection.
+      %{fields: fields, value: value} = Enum.at(entries, missing)
+      unheld = Map.drop(row, fields ++ Enum.map(fields, &String.to_atom/1))
+      unheld = Map.merge(unheld, Map.new(fields, &{&1, {:other, value}}))
+      refute Context.selected?(ctx, unheld)
+
+      # With no selection no row holds it.
+      refute Context.selected?(context(), row)
+    end
+  end
 
   @tag verifies: "context-ratio-motion"
   test "context-ratio-motion: ratio 1 and motion full by default; a bad ratio or motion is a fault at its key" do

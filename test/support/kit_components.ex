@@ -206,7 +206,8 @@ defmodule Macaw.Component.Test.Broken do
             duplicate_id unstable_id unprefixed_id blank_drawn bad_budget bad_order
             bad_action wire_everywhere undeclared_wire foreign_wire bad_wire blank_reduced
             unstable_ratio undeclared_request foreign_instance bad_requests bad_reducer
-            falling_budget falling_reducer blank_locale undeclared_rows foreign_rows)
+            falling_budget falling_reducer blank_locale undeclared_rows foreign_rows
+            blank_selected unstable_selected unstable_unselected)
 
   def flaws, do: @flaws
 
@@ -304,6 +305,10 @@ defmodule Macaw.Component.Test.Broken do
       {_kind, "blank_locale"} when ctx.preferences.locale.decimal != "." ->
         ""
 
+      # Draws nothing once something is selected.
+      {_kind, "blank_selected"} when ctx.selection != nil ->
+        ""
+
       {:content, "top_h3"} ->
         ~s(<#{Context.heading(ctx, 1)}>Title</#{Context.heading(ctx, 1)}><p>Text</p>)
 
@@ -345,11 +350,17 @@ defmodule Macaw.Component.Test.Broken do
 
   defp extra("blank_reduced", _ctx), do: ""
   defp extra("blank_locale", _ctx), do: ""
+  defp extra("blank_selected", _ctx), do: ""
+
+  # Another render each time under a selection, or each time under none.
+  defp extra("unstable_selected", %{selection: nil}), do: ""
+  defp extra("unstable_unselected", %{selection: nil}), do: unique()
+  defp extra("unstable_selected", _ctx), do: unique()
+  defp extra("unstable_unselected", _ctx), do: ""
 
   defp extra("unstable_ratio", %{ratio: 1}), do: ""
 
-  defp extra("unstable_ratio", _ctx),
-    do: ~s(<p>Drawn #{System.unique_integer([:positive])}</p>)
+  defp extra("unstable_ratio", _ctx), do: unique()
 
   defp extra("undeclared_request", ctx),
     do: ~s(<div data-mw-instance="#{ctx.instance}" data-mw-requests='["ghost"]'></div>)
@@ -400,6 +411,8 @@ defmodule Macaw.Component.Test.Broken do
     do: ~s(<p id="#{Context.id(ctx, "u#{System.unique_integer([:positive])}")}">a</p>)
 
   defp extra("unprefixed_id", _ctx), do: ~s(<p id="fixed">a</p>)
+
+  defp unique, do: ~s(<p>Drawn #{System.unique_integer([:positive])}</p>)
 
   defp rows(events), do: "<ul>" <> Macaw.Component.Test.Rows.buttons(events) <> "</ul>"
 end
@@ -1227,4 +1240,63 @@ defmodule Macaw.Component.Test.Honest.Rows do
         Macaw.Component.Test.Rows.buttons(Client.events(ctx, "select")) <> "</ul></section>"
     )
   end
+end
+
+defmodule Macaw.Component.Test.Honest.Selecting do
+  @moduledoc false
+  # A pure table of a bound slot that draws the selection it is handed in its context: a
+  # row that holds it selected, every other row muted while something is selected, and
+  # every row as before while nothing is (spec/02 §2).
+  use Macaw.Component, name: "test.honest.selecting", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Kit}
+  alias Macaw.Data.{Delivery, Table}
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, slots: %{"points" => %{requires: %{"label" => %{type: :category}}}}}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: deliveries} = assigns) do
+    field = Context.field(ctx, "points", "label")
+    rows = deliveries |> Map.fetch!("points") |> Delivery.named_rows!()
+
+    Kit.drawn_or(
+      assigns,
+      ~s(<table><caption>Points</caption><thead><tr><th scope="col">#{field}</th></tr></thead><tbody>) <>
+        Enum.map_join(rows, "", fn row ->
+          "<tr#{state(ctx, row)}><td>#{Table.get(row, field)}</td></tr>"
+        end) <> "</tbody></table>"
+    )
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+
+  defp state(%{selection: nil}, _row), do: ""
+
+  defp state(ctx, row),
+    do: if(Context.selected?(ctx, row), do: ~s( class="selected"), else: ~s( class="muted"))
+end
+
+defmodule Macaw.Component.Test.Broken.Selecting do
+  @moduledoc false
+  # Draws nothing once a row it shows holds the selection, so the :selection check finds it
+  # only under a selection some row holds.
+  use Macaw.Component, name: "test.broken.selecting", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Kit}
+  alias Macaw.Data.Delivery
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, slots: %{"points" => %{requires: %{"label" => %{type: :category}}}}}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: deliveries} = assigns) do
+    rows = deliveries |> Map.fetch!("points") |> Delivery.named_rows!()
+
+    if Enum.any?(rows, &Context.selected?(ctx, &1)),
+      do: {:safe, ""},
+      else: Kit.drawn_or(assigns, "<p>Points</p>")
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
 end

@@ -9,7 +9,16 @@ if Code.ensure_loaded?(LazyHTML) do
     alias Macaw.Component.Conformance.Html
     alias Macaw.Data.Schema
 
-    @fixture_keys [:name, :settings, :deliveries, :events, :bindings, :schemas, :requests]
+    @fixture_keys [
+      :name,
+      :settings,
+      :deliveries,
+      :events,
+      :bindings,
+      :schemas,
+      :requests,
+      :selection
+    ]
 
     @doc false
     # The fixtures with their defaults, and every fault by path under [:fixtures]: a
@@ -32,7 +41,8 @@ if Code.ensure_loaded?(LazyHTML) do
             events: [],
             bindings: %{},
             schemas: %{},
-            requests: %{}
+            requests: %{},
+            selection: nil
           }
 
           {schemas, schema_faults} = schemas(Map.get(fixture, :schemas, %{}), i)
@@ -68,12 +78,15 @@ if Code.ensure_loaded?(LazyHTML) do
     defp schemas(_schemas, i), do: {%{}, [{[:fixtures, i, :schemas], {:type, :map}}]}
 
     @doc false
-    # The faults of every fixture's context, under its index: bindings the context refuses,
-    # judged before anything renders, so `context/3` never meets one.
+    # The faults of every fixture's context, under its index: bindings or a selection the
+    # context refuses, judged before anything renders, so `context/3` never meets one. The
+    # selection is judged here and carried only by the :selection check's contexts.
     @spec context_faults(keyword()) :: [Macaw.Layers.Fault.t()]
     def context_faults(opts) do
       for {fixture, i} <- Enum.with_index(Keyword.fetch!(opts, :fixtures)),
-          {:error, faults} <- [Context.new(attrs(opts, fixture, []))],
+          {:error, faults} <- [
+            Context.new(attrs(opts, fixture, selection: fixture.selection))
+          ],
           {path, reason} <- faults,
           do: {[:fixtures, i | path], reason}
     end

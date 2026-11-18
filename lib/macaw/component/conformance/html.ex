@@ -138,6 +138,14 @@ if Code.ensure_loaded?(LazyHTML) do
     defp label_for?(_element, _all), do: false
 
     @doc false
+    # Whether a render holds text a person reads: text content, or a named role="img".
+    @spec readable?(list()) :: boolean()
+    def readable?(tree) do
+      all = elements(tree)
+      text(tree) != "" or Enum.any?(all, &(attr(&1, "role") == "img" and named?(&1, all)))
+    end
+
+    @doc false
     @spec present?(String.t() | nil) :: boolean()
     def present?(value), do: is_binary(value) and String.trim(value) != ""
 

@@ -41,6 +41,7 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
 | `bindings` | the cell's resolved bindings, `%{slot => %{role => field \| [field, …]}}`: slot and role names and fields are non-empty strings, a `many` role's fields a non-empty list | `%{}` |
 | `schemas` | each bound slot's schema, `%{slot => %Macaw.Data.Schema{}}`: the schema its source describes | `%{}` |
 | `link` | the host's link builder (§8.4): `nil`, or a function of one argument from an event to the `href` it would give; a component reads it only through `Client.link/3` | `nil` |
+| `selection` | the selection the host hands the cell, `nil \| [%{fields: [field, …], value: value}, …]`: one entry per field of the identity, in name order, each with the cell's fields that are that field through the surface's links and the value | `nil` |
 
 - **The host computes it.** On a page, the core computes each instance's context; elsewhere (a visualize chart in a plain LiveView, a test) the adopter builds one. The component never knows which ([macaw_compose 05 §7](https://github.com/dcoai/macaw/blob/main/spec/05-components.md#components-libraries)).
 - **`now` is never a clock read** by the component: a Macaw surface supplies its own clock, which tests and replays control. A standalone holder may default its now to the wall clock, injectably ([macaw_data 01 §8.1](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event-rules)).
@@ -52,6 +53,10 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
   - **`motion`** is `:reduce` when the viewer asks for less motion: the page's preference state, else the browser's `prefers-reduced-motion`, which the host resolves. Under `:reduce` a value that eases on the server draws each target at once (§7.4); motion the browser plays is stopped there by the component's own `prefers-reduced-motion` rules. Another value is `{[:motion], {:unknown_motion, motion}}`.
   - **A change of either is a change of the context `init/2` was built from:** the host initializes a contained value again from the value it replaces (§7.1), so a value keeps its state and eases on from where it stands when motion returns to `:full`, and renders a pure component again.
 - **The locale is the viewer's choice** (#64, for macaw#323), as the unit system is ([macaw_data 05 §3](https://github.com/dcoai/macaw_data/blob/main/spec/05-format.md#format-locale)): the host hands it in beside `units`, never a component's setting or config, and a component that writes a number, a currency or a date's names passes it to `Macaw.Data.Format` as `locale:`, so the viewer reads their own separators, symbols and names. Preferences that leave `locale` out carry `Macaw.Data.Format.Locale.english()`, so a host that chooses none, and a component that ignores it, see no change. A `locale` that is no `Locale` is `{[:preferences, :locale], :not_a_locale}`.
+- **The selection arrives in the context** (#83, for [macaw spec/03 §1.7](https://github.com/dcoai/macaw/blob/main/spec/03-state.md#state-later)): a `:pure` component has no transition to be handed it through, so the host puts the standard `selection` in its context, in the shape a `:contained` cell is handed it through `bound/3` ([macaw_frame 05 §7.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-selection)): one entry per field of the identity, in name order, each with the cell's identity fields that are that field through the surface's links, the field itself among them, and the value. The core fills it for each `:pure` cell whose slots' sources declare identity fields, and renders it again when the selection changes.
+  - **`nil` is the default** and means nothing selected, so every context built without it is the value it was, and a component that ignores it draws unchanged.
+  - **`Context.new/1` judges it** in its one pass: `nil`, or a non-empty list of maps of exactly `fields`, a non-empty list of non-empty strings, and `value`, a scalar (any term but `nil`, a list or a map that is no struct). Anything else is `{[:selection], :not_a_selection}`.
+  - **`Context.selected?(context, row)`** answers whether a row holds the selection, so no component re-implements the match: for every entry, one of its fields holds the entry's value (`==`), read by either spelling as `Macaw.Data.Table.get/2` reads it. A row matches an entry by any of its fields, so a linked field holds it as the canonical one does, and a composite identity needs every entry to match. With no selection no row holds it. A component showing the selection draws a row that holds it `:selected` and every other `:muted`; one holding none draws as before.
 - **`Context.id(context, local)`** is an element id unique to the instance, `"<instance>-<local>"`, `local` a non-empty string of letters, digits, `-` and `_`, else `ArgumentError`: the local part is the component's own literal, so a wrong one is the component's bug, an invariant the raises allowlist names and the kit's `:ids` check finds (#33); so two instances never share an id and an id is stable across renders (§5).
 - **`Context.new/1` does only the work its given fields need** (#79). A host builds a context for every cell on every render, so the cost is paid per cell. It walks what it is given once, judging each given field once as it puts it in, and evaluates `Theme.default()` only for a valid context given no theme. A keyword list that repeats a key is judged by its last value, the one the context keeps. Its faults are the same whatever the order, and whether it is given a keyword list or a map.
 
@@ -77,6 +82,14 @@ preferences carry Locale.english() when they leave the locale out, keep a locale
 
 ```test:context-ratio-motion
 ratio defaults to 1 and motion to :full; a ratio that is no positive number and a motion other than the two are faults at their keys; motions/0 is the two
+```
+
+```test:context-selection
+selection defaults to nil, so a context built without it is the value it was; one given is kept; anything but nil or a non-empty list of entries of a non-empty list of non-empty field names and a scalar is a fault at selection
+```
+
+```test:context-selected
+selected?/2 matches a row by any of an entry's fields, read by either spelling; a composite identity needs every entry to match; with no selection no row is selected
 ```
 
 ```test:context-helpers

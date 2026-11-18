@@ -18,6 +18,10 @@ defmodule Macaw.Component.Context do
   component heads a field with its `label/3` and `unit/3`. `link` is the host's link
   builder, set in `:socketless` when the host keeps state in the URL: a component asks it
   for the `href` an event would give with `Macaw.Component.Client.link/3`, never directly.
+  `selection` is the selection the host hands the cell, `nil` for none, in the shape a
+  contained cell is handed it through `bound/3`: one entry per identity field, in name
+  order, `%{fields: [field, ...], value: value}`. A `:pure` component draws it by asking
+  `selected?/2` of each row.
 
       iex> {:ok, ctx} = Macaw.Component.Context.new(mode: :live, instance: "cards-1", size: {640, 400}, now: ~U[2026-10-28 12:00:00Z])
       iex> {Macaw.Component.Context.heading(ctx, 0), Macaw.Component.Context.heading(ctx, 1)}
@@ -27,11 +31,14 @@ defmodule Macaw.Component.Context do
       iex> {:ok, ctx} = Macaw.Component.Context.new(mode: :live, instance: "chart-1", size: {640, 400}, now: ~U[2026-10-28 12:00:00Z], bindings: %{"points" => %{"x" => "t", "y" => ["in", "out"]}})
       iex> {Macaw.Component.Context.field(ctx, "points", "x"), Macaw.Component.Context.field(ctx, "points", "y"), Macaw.Component.Context.field(ctx, "points", "label")}
       {"t", ["in", "out"], nil}
+      iex> {:ok, ctx} = Macaw.Component.Context.new(mode: :live, instance: "map-1", size: {640, 400}, now: ~U[2026-10-28 12:00:00Z], selection: [%{fields: ["station", "site"], value: "s-2"}])
+      iex> {Macaw.Component.Context.selected?(ctx, %{"site" => "s-2"}), Macaw.Component.Context.selected?(ctx, %{"station" => "s-1"})}
+      {true, false}
   """
 
   alias Macaw.Component.Mode
   alias Macaw.Data.Format.Locale
-  alias Macaw.Data.Schema
+  alias Macaw.Data.{Schema, Table}
   alias Macaw.Layers.Theme
 
   @fields [
@@ -48,7 +55,8 @@ defmodule Macaw.Component.Context do
     :now,
     :bindings,
     :schemas,
-    :link
+    :link,
+    :selection
   ]
   @required [:mode, :instance, :size, :now]
   @motions [:full, :reduce]
@@ -73,7 +81,15 @@ defmodule Macaw.Component.Context do
             now: nil,
             bindings: %{},
             schemas: %{},
-            link: nil
+            link: nil,
+            selection: nil
+
+  @typedoc """
+  The selection the host hands the cell (spec/02 §2), in the shape a contained cell is
+  handed it: `nil` for none, else one entry per field of the identity, in name order, each
+  with the cell's fields that are that field through the surface's links and the value.
+  """
+  @type selection :: nil | [%{fields: [String.t(), ...], value: term()}, ...]
 
   @typedoc "The viewer's motion preference (spec/02 §2): full motion, or reduced."
   @type motion :: :full | :reduce
@@ -97,7 +113,8 @@ defmodule Macaw.Component.Context do
           now: DateTime.t(),
           bindings: %{String.t() => %{String.t() => String.t() | [String.t(), ...]}},
           schemas: %{String.t() => Schema.t()},
-          link: (Macaw.Component.Client.link_event() -> String.t() | nil) | nil
+          link: (Macaw.Component.Client.link_event() -> String.t() | nil) | nil,
+          selection: selection()
         }
 
   @doc "The motion preferences, `:full` then `:reduce` (spec/02 §2)."
@@ -127,7 +144,10 @@ defmodule Macaw.Component.Context do
   `{[:motion], {:unknown_motion, motion}}`. The `preferences` are `zone`, `units`,
   `shortcuts` and `locale`, the viewer's `%Macaw.Data.Format.Locale{}`: preferences that
   leave `locale` out carry `Macaw.Data.Format.Locale.english()`, and a `locale` that is no
-  `Locale` is `{[:preferences, :locale], :not_a_locale}`.
+  `Locale` is `{[:preferences, :locale], :not_a_locale}`. A `selection` that is neither
+  `nil` nor a non-empty list of maps of exactly `fields`, a non-empty list of non-empty
+  strings, and `value`, a scalar (no `nil`, list or plain map), is
+  `{[:selection], :not_a_selection}`.
   """
   @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Component.fault(), ...]}
   def new(attrs) when is_list(attrs), do: attrs |> given({blank(), %{}, 0}) |> answer()
@@ -234,6 +254,8 @@ defmodule Macaw.Component.Context do
   defp fault(:link, nil), do: nil
   defp fault(:link, link) when is_function(link, 1), do: nil
   defp fault(:link, _link), do: :not_a_function
+  defp fault(:selection, nil), do: nil
+  defp fault(:selection, s), do: if(selection?(s), do: nil, else: :not_a_selection)
 
   defp fault(:preferences, %{zone: zone, units: units, shortcuts: shortcuts} = p)
        when map_size(p) == 3 do
@@ -267,6 +289,25 @@ defmodule Macaw.Component.Context do
   defp role_faults(path, _roles), do: [{path, :not_a_map}]
 
   defp name?(name), do: is_binary(name) and name != ""
+
+  # A selection is a non-empty proper list of entries, each a map of exactly `fields`, a
+  # non-empty proper list of names, and `value`, a scalar: no `nil`, list or plain map.
+  defp selection?([entry]), do: entry?(entry)
+  defp selection?([entry | rest]), do: entry?(entry) and selection?(rest)
+  defp selection?(_other), do: false
+
+  defp entry?(%{fields: fields, value: value} = entry) when map_size(entry) == 2,
+    do: names?(fields) and scalar?(value)
+
+  defp entry?(_other), do: false
+
+  defp names?([name]), do: name?(name)
+  defp names?([name | rest]), do: name?(name) and names?(rest)
+  defp names?(_other), do: false
+
+  defp scalar?(value) when is_nil(value) or is_list(value), do: false
+  defp scalar?(value) when is_map(value), do: is_struct(value)
+  defp scalar?(_value), do: true
   defp field?([_ | _] = fields), do: Enum.all?(fields, &name?/1)
   defp field?(field), do: name?(field)
 
@@ -313,6 +354,24 @@ defmodule Macaw.Component.Context do
       :error -> :error
     end
   end
+
+  @doc """
+  Whether `row` holds the selection the context carries (spec/02 §2): for every entry, one
+  of its fields holds the entry's value (`==`), so a composite identity needs every entry
+  to match and a linked field matches as its canonical one does. A row is a map read by
+  either spelling of a field's name, as `Macaw.Data.Table.get/2` reads one. With no
+  selection, no row holds it.
+  """
+  @spec selected?(t(), map()) :: boolean()
+  def selected?(%__MODULE__{selection: nil}, row) when is_map(row), do: false
+
+  def selected?(%__MODULE__{selection: entries}, row) when is_map(row),
+    do: Enum.all?(entries, fn %{fields: fields, value: value} -> held?(row, fields, value) end)
+
+  defp held?(row, [field | rest], value),
+    do: Table.get(row, field) == value or held?(row, rest, value)
+
+  defp held?(_row, [], _value), do: false
 
   @doc """
   An element id unique to the instance, `"<instance>-<local>"`, stable across renders.

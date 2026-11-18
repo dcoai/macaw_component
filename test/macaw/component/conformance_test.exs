@@ -22,7 +22,17 @@ defmodule Macaw.Component.ConformanceTest do
     {Honest.Scene, [now: @now, fixtures: [%{deliveries: %{"frames" => @sections}}]]},
     {Honest.Glide,
      [now: @now, fixtures: [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]]},
-    {Honest.Strip, [now: @now]}
+    {Honest.Strip, [now: @now]},
+    {Honest.Selecting,
+     [
+       now: @now,
+       fixtures: [
+         %{
+           deliveries: %{"points" => Delivery.new!([%{name: "a"}, %{name: "b"}])},
+           bindings: %{"points" => %{"label" => "name"}}
+         }
+       ]
+     ]}
   ]
 
   @points Delivery.new!([%{name: "a", v: 1, w: 2}, %{name: "b", v: 3, w: nil}])
@@ -68,7 +78,8 @@ defmodule Macaw.Component.ConformanceTest do
                :order,
                :contained,
                :bindings,
-               :context
+               :context,
+               :selection
              ]
 
     assert Conformance.check_sets() == [:visual]
@@ -470,6 +481,56 @@ defmodule Macaw.Component.ConformanceTest do
 
     for {component, opts} <- @honest,
         do: assert(Conformance.check(:context, component, opts) == [])
+  end
+
+  @tag verifies: "kit-selection"
+  test "kit-selection: a pure component renders under a selection, and as before under none" do
+    points = Delivery.new!([%{name: "a"}, %{name: "b"}])
+    fixture = %{deliveries: %{"points" => points}, bindings: %{"points" => %{"label" => "name"}}}
+    check = &Conformance.check(:selection, &1, fixtures: [&2], now: @now)
+
+    # One that draws the selection passes under the kit's selection and under a fixture's,
+    # and every other check with it.
+    assert check.(Honest.Selecting, fixture) == []
+    assert Conformance.check(Honest.Selecting, fixtures: [fixture], now: @now) == []
+    held = [%{fields: ["name"], value: "b"}]
+    assert check.(Honest.Selecting, Map.put(fixture, :selection, held)) == []
+
+    # The kit's selection, given none, holds the bound field's value in the first row, so
+    # the selected path is drawn; a selection no row holds is drawn as given.
+    first = {:selection, [%{fields: ["name"], value: "a"}]}
+
+    assert check.(Broken.Selecting, fixture) ==
+             [{:selection, {{"fixture 1", :content, :live}, {:blank_under, first}}}]
+
+    nobody = [%{fields: ["name"], value: "z"}]
+    assert check.(Broken.Selecting, Map.put(fixture, :selection, nobody)) == []
+
+    # Unbound, the kit's selection is one no row holds.
+    placeholder = {:selection, [%{fields: ["mwselected"], value: "mwselected"}]}
+    assert Enum.uniq(whats(broken("blank_selected", :selection))) == [{:blank_under, placeholder}]
+
+    assert Enum.uniq(whats(broken("unstable_selected", :selection))) ==
+             [{:unstable_under, placeholder}]
+
+    assert Enum.uniq(whats(broken("unstable_unselected", :selection))) ==
+             [{:changed_under, {:selection, nil}}]
+
+    for flaw <- ~w(blank_selected unstable_selected unstable_unselected),
+        finding <- broken(flaw, :selection),
+        do: assert(Conformance.format(finding) =~ ~r/\Aselection \(fixture 1, :\w+, live\): \S/)
+
+    # One that ignores it, and a contained one, pass.
+    assert broken("none", :selection) == []
+
+    for {component, opts} <- @honest,
+        do: assert(Conformance.check(:selection, component, opts) == [])
+
+    # A fixture's selection the context refuses is a kit finding at its path.
+    for bad <- [[], [%{fields: [], value: 1}], [%{fields: ["name"], value: nil}], "a"] do
+      assert check.(Honest.Selecting, Map.put(fixture, :selection, bad)) ==
+               [{:kit, {{"options", nil, nil}, {[:fixtures, 0, :selection], :not_a_selection}}}]
+    end
   end
 
   @tag verifies: "kit-fixtures"
