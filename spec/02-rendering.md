@@ -53,9 +53,14 @@ assigns are built from the six keys, a missing or unknown key is a fault, and a 
   - **A change of either is a change of the context `init/2` was built from:** the host initializes a contained value again from the value it replaces (§7.1), so a value keeps its state and eases on from where it stands when motion returns to `:full`, and renders a pure component again.
 - **The locale is the viewer's choice** (#64, for macaw#323), as the unit system is ([macaw_data 05 §3](https://github.com/dcoai/macaw_data/blob/main/spec/05-format.md#format-locale)): the host hands it in beside `units`, never a component's setting or config, and a component that writes a number, a currency or a date's names passes it to `Macaw.Data.Format` as `locale:`, so the viewer reads their own separators, symbols and names. Preferences that leave `locale` out carry `Macaw.Data.Format.Locale.english()`, so a host that chooses none, and a component that ignores it, see no change. A `locale` that is no `Locale` is `{[:preferences, :locale], :not_a_locale}`.
 - **`Context.id(context, local)`** is an element id unique to the instance, `"<instance>-<local>"`, `local` a non-empty string of letters, digits, `-` and `_`, else `ArgumentError`: the local part is the component's own literal, so a wrong one is the component's bug, an invariant the raises allowlist names and the kit's `:ids` check finds (#33); so two instances never share an id and an id is stable across renders (§5).
+- **`Context.new/1` does only the work its given fields need** (#79). A host builds a context for every cell on every render, so the cost is paid per cell. It walks what it is given once, judging each given field once as it puts it in, and evaluates `Theme.default()` only for a valid context given no theme. A keyword list that repeats a key is judged by its last value, the one the context keeps. Its faults are the same whatever the order, and whether it is given a keyword list or a map.
 
 ```test:context-new
 a context defaults its font size, level, theme and preferences; every bad field is a fault at once; an unknown field is a fault
+```
+
+```test:context-new-cost
+Context.new/1 given a theme never evaluates Theme.default/0 and costs a bounded count of reductions; a keyword list or a map, in any order and with a key repeated, answers the faults of the values it keeps
 ```
 
 ```test:context-bindings

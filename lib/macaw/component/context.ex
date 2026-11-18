@@ -108,13 +108,18 @@ defmodule Macaw.Component.Context do
   @spec fields() :: [atom(), ...]
   def fields, do: @fields
 
+  # `seen` once every required field was met.
+  @seen_all 0b1111
+
   @doc """
   A context from a keyword list or a map: `{:ok, context}` or every fault at once, each
   `{[field], reason}`, an unknown field `:unknown_key` and a missing required one
-  `:required`. The theme defaults to `Macaw.Layers.Theme.default()`. A bad binding is a
-  fault at its path under `[:bindings]`: `:not_a_map`, `:bad_name` for a slot or role
-  that is not a non-empty string, `:not_a_field` for a field that is neither a non-empty
-  string nor a non-empty list of them. A bad `schemas` is a fault under `[:schemas]`:
+  `:required`. Each given field is judged once, in one pass over what is given, and a
+  keyword list that repeats a key is judged by its last value. The theme defaults to
+  `Macaw.Layers.Theme.default()`, evaluated only for a context given none. A bad binding
+  is a fault at its path under `[:bindings]`: `:not_a_map`, `:bad_name` for a slot or
+  role that is not a non-empty string, `:not_a_field` for a field that is neither a
+  non-empty string nor a non-empty list of them. A bad `schemas` is a fault under `[:schemas]`:
   `:not_a_map`, `:bad_name` for a slot, `:not_a_schema` for a value that is no
   `%Macaw.Data.Schema{}`. A `link` that is neither `nil` nor a function of one argument is
   `{[:link], :not_a_function}`. A `ratio` that is no positive number is
@@ -125,32 +130,61 @@ defmodule Macaw.Component.Context do
   `Locale` is `{[:preferences, :locale], :not_a_locale}`.
   """
   @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Component.fault(), ...]}
-  def new(attrs) when is_list(attrs) or is_map(attrs) do
-    attrs = Map.new(attrs)
-    unknown = for key <- Map.keys(attrs), key not in @fields, do: {[key], :unknown_key}
-    missing = for key <- @required, not Map.has_key?(attrs, key), do: {[key], :required}
+  def new(attrs) when is_list(attrs), do: attrs |> given({blank(), %{}, 0}) |> answer()
 
-    context =
-      struct(
-        %__MODULE__{mode: nil, instance: nil, size: nil, now: nil, theme: Theme.default()},
-        attrs |> Map.take(@fields) |> with_locale()
-      )
+  def new(%{} = attrs) when not is_struct(attrs),
+    do: :maps.fold(&judge/3, {blank(), %{}, 0}, attrs) |> answer()
 
-    present =
-      for key <- @fields,
-          Map.has_key?(attrs, key),
-          fault <- faults(key, Map.fetch!(attrs, key)),
-          do: fault
+  # One pass over the given fields (#79): each is judged once and put in the context as it
+  # is met, with no map of the attributes built first. `faults` holds each faulting field's
+  # faults by its key, so a key a keyword list repeats is judged by its last value, the
+  # one the context keeps, as before; it stays the empty map while no field faults, a valid
+  # context's every call. `seen` has a bit for each required field met, so a required field
+  # given as `nil` is judged, not missing. `blank/0` is the context before any field is
+  # put in, a literal the compiler builds once.
+  defp blank, do: %__MODULE__{mode: nil, instance: nil, size: nil, now: nil}
 
-    Macaw.Component.answer(unknown ++ missing ++ present, context)
+  defp given([{key, value} | rest], acc), do: given(rest, judge(key, value, acc))
+  defp given([], acc), do: acc
+
+  defp judge(key, value, {context, faults, seen}) when key in @fields do
+    faults =
+      case faults(key, value) do
+        [] when faults == %{} -> faults
+        [] -> Map.delete(faults, key)
+        found -> Map.put(faults, key, found)
+      end
+
+    {put(context, key, value), faults, Bitwise.bor(seen, bit(key))}
   end
 
-  # Preferences without a locale carry English's, the default (spec/02 §2).
-  defp with_locale(%{preferences: %{zone: _, units: _, shortcuts: _} = p} = attrs)
-       when map_size(p) == 3,
-       do: %{attrs | preferences: Map.put(p, :locale, Locale.english())}
+  defp judge(key, _value, {context, faults, seen}),
+    do: {context, Map.put(faults, {:unknown, key}, [{[key], :unknown_key}]), seen}
 
-  defp with_locale(attrs), do: attrs
+  defp bit(:mode), do: 0b0001
+  defp bit(:instance), do: 0b0010
+  defp bit(:size), do: 0b0100
+  defp bit(:now), do: 0b1000
+  defp bit(_optional), do: 0
+
+  # Preferences without a locale carry English's, the default (spec/02 §2).
+  defp put(context, :preferences, %{zone: _, units: _, shortcuts: _} = p)
+       when map_size(p) == 3,
+       do: %{context | preferences: Map.put(p, :locale, Locale.english())}
+
+  defp put(context, key, value), do: Map.replace!(context, key, value)
+
+  # The theme is Theme.default() only for a valid context given none, so a host that gives
+  # one never builds the default (#79). A given theme that is `nil` is a fault, never here.
+  defp answer({%__MODULE__{theme: nil} = context, faults, @seen_all}) when faults == %{},
+    do: {:ok, %{context | theme: Theme.default()}}
+
+  defp answer({context, faults, @seen_all}) when faults == %{}, do: {:ok, context}
+
+  defp answer({_context, faults, seen}) do
+    missing = for key <- @required, Bitwise.band(seen, bit(key)) == 0, do: {[key], :required}
+    Macaw.Component.answer(missing ++ Enum.concat(Map.values(faults)), nil)
+  end
 
   defp faults(:bindings, bindings), do: binding_faults(bindings)
 

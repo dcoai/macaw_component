@@ -2,10 +2,11 @@ defmodule Macaw.Component.RenderingTest do
   # The assigns, the context, the modes, drawn states, the contained value and the client
   # names (spec/02 §1–3, §6–8).
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Macaw.Component
   alias Macaw.Component.{Assigns, Client, Context, Declarations, Drawn, Mode}
-  alias Macaw.Component.Test.{Cards, Scene}
+  alias Macaw.Component.Test.{Cards, Scene, Work}
   alias Macaw.Data.Delivery
   alias Macaw.Data.Format.Locale
 
@@ -158,6 +159,155 @@ defmodule Macaw.Component.RenderingTest do
                attrs ++ [preferences: %{zone: "UTC", units: :us, shortcuts: %{}, lang: german}]
              )
   end
+
+  # The calls to Theme.default/0 `fun` makes in a process of its own, traced in a session
+  # of this test's alone, so no other test's tracing reaches it or is reached.
+  defp default_theme_calls(fun) do
+    session = :trace.session_create(:context_new_cost, self(), [])
+    1 = :trace.function(session, {Macaw.Layers.Theme, :default, 0}, true, [:local])
+    tag = make_ref()
+    {pid, monitor} = spawn_monitor(fn -> receive do: (^tag -> fun.()) end)
+    1 = :trace.process(session, pid, true, [:call])
+    send(pid, tag)
+    receive do: ({:DOWN, ^monitor, :process, ^pid, :normal} -> :ok)
+    delivered = :erlang.trace_delivered(pid)
+    receive do: ({:trace_delivered, ^pid, ^delivered} -> :ok)
+    true = :trace.session_destroy(session)
+    calls(pid, 0)
+  end
+
+  defp calls(pid, n) do
+    receive do
+      {:trace, ^pid, :call, {Macaw.Layers.Theme, :default, []}} -> calls(pid, n + 1)
+    after
+      0 -> n
+    end
+  end
+
+  @required [mode: :live, instance: "c1", size: {640, 400}, now: @now]
+
+  @tag verifies: "context-new-cost"
+  test "context-new-cost: a given theme is never the default's work, and the cost is bounded" do
+    theme = Macaw.Layers.Theme.default()
+    themed = @required ++ [theme: theme]
+
+    assert default_theme_calls(fn -> {:ok, _} = Context.new(themed) end) == 0
+    assert default_theme_calls(fn -> {:ok, _} = Context.new(Map.new(themed)) end) == 0
+    # The trace sees the call where there is one, so the zero above is not the trace's.
+    assert default_theme_calls(fn -> {:ok, _} = Context.new(@required) end) == 1
+
+    every =
+      @required ++
+        [
+          measured: true,
+          ratio: 2,
+          root_font_size: 16,
+          heading_level: 3,
+          theme: theme,
+          preferences: %{zone: "Etc/UTC", units: :as_posted, shortcuts: %{}},
+          motion: :reduce,
+          bindings: %{"rows" => %{"x" => "t", "y" => ["a", "b"]}},
+          schemas: %{},
+          link: nil
+        ]
+
+    # Counted 2026-11-18 (#79): given a theme 85 reductions, was 205 (a map of the
+    # attributes, a take, a struct and a pass over every field); every field given 278,
+    # was 426. The bounds leave a sixth for the runtime's drift, under the old counts.
+    assert {count, {:ok, %Context{theme: ^theme}}} = Work.gate(fn -> Context.new(themed) end)
+    assert count <= 100, "Context.new/1 given a theme: #{count} reductions"
+    assert {count, {:ok, %Context{}}} = Work.gate(fn -> Context.new(every) end)
+    assert count <= 325, "Context.new/1 given every field: #{count} reductions"
+  end
+
+  # For each field, a value it keeps and a value it faults on, with the fault.
+  @judged [
+    mode: {:live, :paper, [{[:mode], {:unknown_mode, :paper}}]},
+    instance: {"c1", "a b", [{[:instance], :bad_id}]},
+    size: {{1, 1}, {0, 1}, [{[:size], :not_a_size}]},
+    measured: {true, 1, [{[:measured], :not_a_boolean}]},
+    ratio: {2, 0, [{[:ratio], :not_positive}]},
+    root_font_size: {16, -1, [{[:root_font_size], :not_positive}]},
+    heading_level: {3, 7, [{[:heading_level], :not_a_level}]},
+    theme: {:theme, :dark, [{[:theme], :not_a_theme}]},
+    preferences:
+      {%{zone: "UTC", units: :as_posted, shortcuts: %{}},
+       %{zone: "", units: :as_posted, shortcuts: %{}}, [{[:preferences], {:zone, ""}}]},
+    motion: {:reduce, :slow, [{[:motion], {:unknown_motion, :slow}}]},
+    now: {@now, "now", [{[:now], :not_a_datetime}]},
+    bindings:
+      {%{"s" => %{"x" => "t"}}, %{"" => 1},
+       [{[:bindings, ""], :bad_name}, {[:bindings, ""], :not_a_map}]},
+    schemas: {%{}, :x, [{[:schemas], :not_a_map}]},
+    link: {nil, :link, [{[:link], :not_a_function}]}
+  ]
+
+  @tag verifies: "context-new-cost"
+  property "context-new-cost: in any order, as a list or a map, a context answers the faults of the values it keeps" do
+    theme = Macaw.Layers.Theme.default()
+    value = fn v -> if v == :theme, do: theme, else: v end
+
+    # Each field absent, kept or faulting, after an earlier value of either sort that a
+    # keyword list gives and its last replaces; and an unknown key or none.
+    field =
+      fixed_list([
+        member_of([:absent, :good, :bad]),
+        member_of([nil, :good, :bad]),
+        boolean()
+      ])
+
+    check all(
+            picks <- fixed_list(Enum.map(@judged, fn _ -> field end)),
+            unknown? <- boolean(),
+            seed <- integer()
+          ) do
+      chosen =
+        for {{key, {good, bad, faults}}, [last, earlier, _]} <- Enum.zip(@judged, picks),
+            last != :absent,
+            do: {key, {value.(good), value.(bad), faults}, last, earlier}
+
+      kept =
+        for {key, {good, bad, _}, last, _} <- chosen,
+            do: {key, if(last == :good, do: good, else: bad)}
+
+      earlier =
+        for {key, {good, bad, _}, _, e} <- chosen,
+            e != nil,
+            do: {key, if(e == :good, do: good, else: bad)}
+
+      unknown = if unknown?, do: [viewer: "u"], else: []
+
+      expected =
+        Enum.sort_by(
+          for(
+            key <- Keyword.keys(@required),
+            not Keyword.has_key?(kept, key),
+            do: {[key], :required}
+          ) ++
+            for({_key, {_, _, faults}, :bad, _} <- chosen, fault <- faults, do: fault) ++
+            for({key, _} <- unknown, do: {[key], :unknown_key}),
+          &elem(&1, 0)
+        )
+
+      :rand.seed(:exsss, {seed, 1, 2})
+      list = Enum.shuffle(earlier ++ unknown) ++ Enum.shuffle(kept)
+
+      for attrs <- [list, Map.new(list)] do
+        case expected do
+          [] ->
+            assert {:ok, context} = Context.new(attrs)
+            for {key, v} <- kept, do: assert(Map.fetch!(context, key) == locale(key, v))
+            if not Keyword.has_key?(kept, :theme), do: assert(context.theme == theme)
+
+          faults ->
+            assert Context.new(attrs) == {:error, faults}
+        end
+      end
+    end
+  end
+
+  defp locale(:preferences, p), do: Map.put(p, :locale, Locale.english())
+  defp locale(_key, v), do: v
 
   @tag verifies: "context-ratio-motion"
   test "context-ratio-motion: ratio 1 and motion full by default; a bad ratio or motion is a fault at its key" do
