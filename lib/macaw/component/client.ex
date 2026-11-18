@@ -221,8 +221,9 @@ defmodule Macaw.Component.Client do
 
   Per row it builds no payload map and no attribute list, and validates no options: the
   row's value and identity are encoded with `JSON.encode_to_iodata!/2` and escaped, and
-  the rest was built once by `events/2`. In HEEx, where markup is safe data, use
-  `event/3`.
+  the rest was built once by `events/2`. A `row_scalar/1` token, as `value:` or as a value
+  of `identity:`, is spliced as the bytes it holds. In HEEx, where markup is safe data,
+  use `event/3`.
 
       iex> attrs = [instance: "status-table", size: {640, 400}, now: ~U[2026-11-10 12:00:00Z]]
       iex> {:ok, context} = Macaw.Component.Context.new([mode: :live] ++ attrs)
@@ -250,13 +251,68 @@ defmodule Macaw.Component.Client do
 
   def row_event(:mw_inert, opts) when is_list(opts), do: []
 
+  @typedoc """
+  A row's scalar, encoded and escaped once by `row_scalar/1`, for `row_event/2` to splice
+  wherever it takes that scalar (spec/02 §8.3).
+  """
+  @opaque row_scalar :: {:mw_scalar, iodata()}
+
+  @doc """
+  A scalar a row writes more than once, encoded once (spec/02 §8.3): for a component that
+  makes a row's value its identity, as a table does (`value: v, identity: %{field => v}`).
+
+  `scalar` is what an identity's value may be, a string, a number, a boolean, `nil` or a
+  `DateTime`, and is written by the same encoding rule as `row_event/2` writes it, then
+  HTML-escaped. The token is opaque. `row_event/2` takes it as `value:` and as a value of
+  the `identity:` map, and splices its bytes in place of encoding the term, so a row's
+  attributes are the bytes the term itself renders to. Anything else is the same wrong
+  call as an identity value `row_event/2` refuses, a `FunctionClauseError`, and so is a
+  token anywhere else: nested in a value, or given to `event/3`.
+
+  An inert builder answers `[]` whatever it is given, so in `:neutral` and `:print` a
+  component may skip the call, or make it and pay once.
+
+      iex> attrs = [instance: "status-table", size: {640, 400}, now: ~U[2026-11-10 12:00:00Z]]
+      iex> {:ok, context} = Macaw.Component.Context.new([mode: :live] ++ attrs)
+      iex> events = Macaw.Component.Client.events(context, "select")
+      iex> t = Macaw.Component.Client.row_scalar(~U[2026-11-10 11:00:00Z])
+      iex> events |> Macaw.Component.Client.row_event(value: t, identity: %{"t" => t}) |> IO.iodata_to_binary()
+      ~s( phx-click="mw-event" phx-value-mw="{&quot;identity&quot;:{&quot;t&quot;:&quot;2026-11-10T11:00:00Z&quot;},&quot;instance&quot;:&quot;status-table&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:&quot;2026-11-10T11:00:00Z&quot;}")
+  """
+  @spec row_scalar(String.t() | number() | boolean() | nil | DateTime.t()) :: row_scalar()
+  def row_scalar(scalar),
+    do: {:mw_scalar, scalar |> JSON.encode_to_iodata!(&scalar/2) |> escape()}
+
   # A row's value and identity as escaped JSON, encoded by the rule data/1 and identity/1
   # state, but written straight from the terms given: the encoders below are handed each
   # term the encoder meets, so no map or list is rebuilt to be encoded.
+
+  # A row_scalar/1 token is spliced as the bytes it holds, wherever it stands.
+  defp row_value({:mw_scalar, bytes}), do: bytes
   defp row_value(value), do: value |> JSON.encode_to_iodata!(&data/2) |> escape()
 
-  defp row_identity(%{} = identity) when not is_struct(identity),
-    do: identity |> JSON.encode_to_iodata!(&identity/2) |> escape()
+  # An identity is written as JSON writes a map, pair by pair in the map's own order, so
+  # a token's escaped bytes stand in the escaped JSON in place of its term's. Escaping
+  # is per character, so the pieces escaped apart are the whole escaped at once.
+  defp row_identity(%{} = identity) when not is_struct(identity) do
+    case :maps.next(:maps.iterator(identity)) do
+      :none -> "{}"
+      {key, value, rest} -> [?{, row_pair(key, value) | row_pairs(rest)]
+    end
+  end
+
+  defp row_pairs(iterator) do
+    case :maps.next(iterator) do
+      :none -> "}"
+      {key, value, rest} -> [?,, row_pair(key, value) | row_pairs(rest)]
+    end
+  end
+
+  defp row_pair(key, value) when is_binary(key),
+    do: [key |> :json.encode_binary() |> escape(), ?: | row_scalar_bytes(value)]
+
+  defp row_scalar_bytes({:mw_scalar, bytes}), do: bytes
+  defp row_scalar_bytes(value), do: value |> JSON.encode_to_iodata!(&scalar/2) |> escape()
 
   defp escape(json), do: json |> IO.iodata_to_binary() |> Phoenix.HTML.Engine.html_escape()
 
@@ -273,10 +329,6 @@ defmodule Macaw.Component.Client do
 
   defp data(%{} = map, encoder) when not is_struct(map),
     do: map |> string_keys!() |> JSON.protocol_encode(encoder)
-
-  # The identity map itself, its values then encoded as scalars.
-  defp identity(%{} = map, _encoder) when not is_struct(map),
-    do: map |> string_keys!() |> JSON.protocol_encode(&scalar/2)
 
   defp scalar(%DateTime{} = time, encoder), do: JSON.protocol_encode(time(time), encoder)
 

@@ -425,6 +425,7 @@ the package's files include priv, so the module ships on Hex
   - **`Client.row_event(events, value: v, identity: id)`** answers one row's attributes as iodata, to splice into a tag a component builds as iodata: `["<button type=\"button\"", Client.row_event(events, value: v, identity: id), ">"]`. `value:` and `identity:` are as `event/3` takes them, written by the same encoding rule. Either may be left out, and they may come in either order. An inert builder answers `[]` for every row without encoding it.
   - **The bytes are `event/3`'s.** A row's attributes are exactly `event/3`'s for the same context, name, value and identity once rendered with `Phoenix.HTML.attributes_escape/1`: a space, then `phx-click="mw-event"` and `phx-value-mw` holding the same JSON, escaped. The wire is one wire, and the host's inbound edge can't tell which form wrote it.
   - **Per row it does only the row's work.** Each row's value and identity are encoded with `JSON.encode_to_iodata!/2`, straight from the terms given, and escaped. No payload map, attribute list or binary of the whole is built, and no options are validated. Another option, or a value or identity outside the rule, is the same wrong call as for `event/3`, a `FunctionClauseError`. In HEEx, where markup is safe data, a component uses `event/3`.
+  - **A scalar a row writes twice, encoded once: `Client.row_scalar/1`** (#91, for macaw#410). A component that makes a row's value its identity, as macaw's built-in table does (`value: v, identity: %{field => v}`), would have the same scalar encoded twice per row, and a `DateTime`'s UTC spelling is most of a row's cost. `Client.row_scalar(v)` encodes `v`, a string, a number, a boolean, `nil` or a `DateTime`, by the encoding rule an identity's values are written with, HTML-escapes it, and answers an opaque `Client.row_scalar()`. `row_event/2` takes the token wherever it takes that scalar, as `value:` and as a value of the `identity:` map, and splices its bytes in place of encoding the term, so the row's attributes are the bytes the term itself renders to. Anything else given to `row_scalar/1` is the wrong call an identity value outside the rule is, and so is a token anywhere else: nested in a value, or given to `event/3`. An inert builder answers `[]` whatever it is given, so in `:neutral` and `:print` a component may skip the call.
 - **The kit checks it** (04 §2): `:modes` finds `phx-click` or a `phx-value-` attribute in neutral or print (`{:event_wire, element}`), and `:declarations` reads every rendered `phx-value-mw` in live and socketless, whether `event/3` or `row_event/2` wrote it: one that isn't such a JSON object is `{:bad_event_payload, text}`, a name the component doesn't declare `{:undeclared_event, name}`, and another instance than the context's `{:foreign_instance, id}`.
 
 ```test:client-events
@@ -437,6 +438,14 @@ row_event/2 answers, for any value and identity, either left out and in either o
 
 ```test:client-row-events-cost
 1,000 rows' attributes through row_event/2 cost a bounded count of reductions, under a third of event/3's rendered
+```
+
+```test:client-row-scalar
+row_event/2 given row_scalar/1's token as value or as identity values, any of them, renders the bytes it renders for the terms, over generated scalars, DateTimes with and without microseconds among them, and either key order; row_scalar/1 refuses what isn't a scalar, and a token nested in a value or given to event/3 is a wrong call
+```
+
+```test:client-row-scalar-cost
+1,000 rows whose value is their DateTime identity cost a bounded count of reductions by token, under two thirds of the term form's
 ```
 
 ```test:client-row-events-kit

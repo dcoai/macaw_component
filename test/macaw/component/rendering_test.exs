@@ -1207,6 +1207,103 @@ defmodule Macaw.Component.RenderingTest do
     assert new * 3 <= old, "1,000 rows: #{new} reductions, event/3 #{old}"
   end
 
+  # A scalar given as its term or as its row_scalar/1 token, chosen per place.
+  defp tokened(scalar, true), do: Client.row_scalar(scalar)
+  defp tokened(scalar, false), do: scalar
+
+  @tag verifies: "client-row-scalar"
+  property "client-row-scalar: a token in value or identity renders the bytes of its term" do
+    check all(
+            mode <- member_of(Mode.all()),
+            name <- one_of([wire_string() |> filter(&(&1 != "")), constant("select")]),
+            value <- one_of([constant(:none), wire_scalar()]),
+            identity <- one_of([constant(:none), wire_identity()]),
+            tokens <- list_of(boolean(), length: 41),
+            flipped <- boolean()
+          ) do
+      ctx = context(mode: mode)
+      [value_token | identity_tokens] = tokens
+      terms = [value: value, identity: identity] |> Enum.reject(&(elem(&1, 1) == :none))
+
+      given =
+        Enum.map(terms, fn
+          {:value, v} ->
+            {:value, tokened(v, value_token)}
+
+          {:identity, id} ->
+            {:identity,
+             id
+             |> Enum.zip(identity_tokens)
+             |> Map.new(fn {{f, v}, token} -> {f, tokened(v, token)} end)}
+        end)
+
+      opts = if flipped, do: Enum.reverse(given), else: given
+      events = Client.events(ctx, name)
+
+      assert IO.iodata_to_binary(Client.row_event(events, opts)) ==
+               IO.iodata_to_binary(Client.row_event(events, terms))
+    end
+  end
+
+  @tag verifies: "client-row-scalar"
+  test "client-row-scalar: a row's value as its identity, encoded once; what isn't a scalar is a wrong call" do
+    events = Client.events(context(), "select")
+    t = ~U[2026-11-10 11:00:00.123456Z]
+    s = Client.row_scalar(t)
+
+    assert IO.iodata_to_binary(Client.row_event(events, value: s, identity: %{"t" => s})) ==
+             rendered(Client.event(context(), "select", value: t, identity: %{"t" => t}))
+
+    assert IO.iodata_to_binary(Client.row_event(events, identity: %{"t" => s, "h" => "a<b"})) ==
+             rendered(Client.event(context(), "select", identity: %{"t" => t, "h" => "a<b"}))
+
+    # An inert builder answers no attributes, token or not.
+    assert context(mode: :print) |> Client.events("select") |> Client.row_event(value: s) == []
+
+    # Built at runtime, so the type checker can't see them.
+    [date, atom, list, map] = Enum.shuffle([~D[2026-11-10]]) ++ [:p50, [1], %{"a" => 1}]
+    [point] = Enum.shuffle([{-73.5, 45.5}])
+
+    for bad <- [date, atom, list, map, point, s] do
+      assert_raise FunctionClauseError, fn -> Client.row_scalar(bad) end
+    end
+
+    # A token is a row's value or an identity's value, never nested in a value.
+    for bad <- [[value: [s]], [value: %{"t" => s}]] do
+      assert_raise FunctionClauseError, fn -> Client.row_event(events, bad) end
+    end
+
+    assert_raise FunctionClauseError, fn -> Client.event(context(), "select", value: s) end
+  end
+
+  @tag verifies: "client-row-scalar-cost"
+  test "client-row-scalar-cost: 1,000 rows whose value is their time identity, the time encoded once" do
+    events = Client.events(context(instance: "status-table"), "select")
+    base = ~U[2026-11-10 00:00:00.000000Z]
+    times = for i <- 1..1000, do: DateTime.add(base, i * 61_001, :millisecond)
+
+    {term, term_rows} =
+      Work.gate(fn ->
+        for t <- times, do: Client.row_event(events, value: t, identity: %{"t" => t})
+      end)
+
+    {token, token_rows} =
+      Work.gate(fn ->
+        for t <- times do
+          s = Client.row_scalar(t)
+          Client.row_event(events, value: s, identity: %{"t" => s})
+        end
+      end)
+
+    assert IO.iodata_to_binary(token_rows) == IO.iodata_to_binary(term_rows)
+
+    # Counted 2026-11-18 (#91): 1,000 rows each with a DateTime value and a one-key
+    # identity of the same time, 156,115 reductions by token, 268,223 by term (284,223
+    # before #91 wrote an identity pair by pair). A token spells the time once per row.
+    assert token <= 175_000, "1,000 rows by token: #{token} reductions"
+    assert token * 3 <= term * 2, "1,000 rows: #{token} reductions by token, #{term} by term"
+  end
+
   @tag verifies: "client-attributes"
   test "the client attributes are rendered from the declarations, and only from them" do
     {:ok, d} =
