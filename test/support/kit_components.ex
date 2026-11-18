@@ -1300,3 +1300,82 @@ defmodule Macaw.Component.Test.Broken.Selecting do
 
   def render(:content, assigns), do: Kit.drawn_or(assigns, "")
 end
+
+defmodule Macaw.Component.Test.Honest.Stat do
+  @moduledoc false
+  # A stat whose number format its placement prepares once (spec/02 §1.1): built from its
+  # settings and the viewer's locale, a stable field, and built by render itself when no
+  # host prepared it, so it renders the same either way.
+  use Macaw.Component, name: "test.honest.stat", kinds: [:content]
+  alias Macaw.Component.Test.Kit
+
+  @impl true
+  def parameters,
+    do: %{
+      "places" => %{type: :number, values: [0, 1, 2, 3], default: 2},
+      "label" => %{type: :text, default: "Total"}
+    }
+
+  @impl true
+  def prepare(%{"places" => places}, %{preferences: %{locale: locale}}),
+    do: {:ok, %{places: places, decimal: locale.decimal, thousands: locale.thousands}}
+
+  @impl true
+  def render(:content, %{settings: settings, context: ctx} = assigns) do
+    format = assigns.prepared || prepared!(settings, ctx)
+    Kit.drawn_or(assigns, ~s(<p>#{settings["label"]}: <data>#{number(1234.5, format)}</data></p>))
+  end
+
+  defp prepared!(settings, ctx) do
+    {:ok, format} = prepare(settings, ctx)
+    format
+  end
+
+  # The number at the format's places, its whole part grouped by thousands.
+  def number(n, %{places: places, decimal: decimal, thousands: thousands}) do
+    [whole | fraction] =
+      n |> :erlang.float_to_binary(decimals: trunc(places)) |> String.split(".")
+
+    grouped =
+      whole
+      |> String.to_charlist()
+      |> Enum.reverse()
+      |> Enum.chunk_every(3)
+      |> Enum.map(&Enum.reverse/1)
+      |> Enum.reverse()
+      |> Enum.join(thousands)
+
+    Enum.join([grouped | fraction], decimal)
+  end
+end
+
+defmodule Macaw.Component.Test.Broken.Prepared do
+  @moduledoc false
+  # Honest, as Honest.Stat is, unless its "flaw" setting names a way prepare/2 or the render
+  # given its data breaks the :prepared check (spec/04 §2).
+  use Macaw.Component, name: "test.broken.prepared", kinds: [:content]
+  alias Macaw.Component.Test.Kit
+
+  @flaws ~w(none faults malformed bad_faults impure reads_size reads_now differs)
+  def flaws, do: @flaws
+
+  @impl true
+  def parameters, do: %{"flaw" => %{type: :category, values: @flaws, default: "none"}}
+
+  @impl true
+  def prepare(%{"flaw" => "faults"}, _ctx), do: {:error, [{["flaw"], :unpreparable}]}
+  def prepare(%{"flaw" => "malformed"}, _ctx), do: :prepared
+  def prepare(%{"flaw" => "bad_faults"}, _ctx), do: {:error, [:unpreparable]}
+  def prepare(%{"flaw" => "impure"}, _ctx), do: {:ok, System.unique_integer()}
+  def prepare(%{"flaw" => "reads_size"}, ctx), do: {:ok, ctx.size}
+  def prepare(%{"flaw" => "reads_now"}, ctx), do: {:ok, ctx.now}
+  def prepare(%{"flaw" => _flaw}, ctx), do: {:ok, ctx.preferences.locale.decimal}
+
+  @impl true
+  def render(:content, %{settings: %{"flaw" => "differs"}, prepared: nil}), do: {:safe, ""}
+
+  def render(:content, %{settings: %{"flaw" => "differs"}} = assigns),
+    do: Kit.drawn_or(assigns, "<p>Prepared</p>")
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "<p>Prepared</p>")
+end

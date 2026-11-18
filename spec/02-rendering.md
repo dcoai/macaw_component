@@ -4,7 +4,7 @@ How a component renders: with what (§1, §2), in which modes (§3), to which ru
 
 ## 1. The assigns {#components-assigns}
 
-`render(kind, assigns)` receives a map with these atom keys, built by `Macaw.Component.Assigns.new/1`, which refuses a missing key or one it doesn't know (`{:error, faults}`):
+`render(kind, assigns)` receives a map with these atom keys, built by `Macaw.Component.Assigns.new/1`, which refuses a missing key or one it doesn't know (`{:error, faults}`); `prepared` alone may be left out, and is then `nil`:
 
 | Key | Value |
 |---|---|
@@ -14,11 +14,30 @@ How a component renders: with what (§1, §2), in which modes (§3), to which ru
 | `drawn` | its drawn state (§6) |
 | `deliveries` | for a `:pure` component, the latest `Macaw.Data.Delivery` of each bound slot, by slot name; a slot not delivered yet is absent |
 | `value` | for a `:contained` component, its value (§7); `nil` for a pure one |
+| `prepared` | what its placement prepared, `prepare/2`'s data (below); `nil` for a component without `prepare/2` |
 
 A HEEx render reads them as `@context`, `@settings` and so on. Nothing else reaches a component: not the viewer, not another component, not the page.
 
 ```test:assigns-keys
-assigns are built from the six keys, a missing or unknown key is a fault, and a pure component's value is nil
+assigns are built from the seven keys, a missing or unknown key is a fault, prepared alone may be left out and is then nil, and a pure component's value is nil
+```
+
+### 1.1 Prepared data {#components-prepared}
+
+A component whose render builds the same thing from its settings every time (a number format, a scale's ticks, a compiled pattern) builds it once per placement instead (#89, for macaw#411), in the optional callback `prepare(settings, context) :: {:ok, data} | {:error, faults}` (01 §1):
+
+- **The host runs it once per placement, at validation**, with the settings the render receives and the placement's context, and keeps its data beside the placement's other render data; every render of the placement receives it as `prepared`. On a page the core does this when it validates a cell. **`Macaw.Component.prepare/3`** reaches it: `{:ok, nil}` for a component without `prepare/2`, so `prepared` is `nil` and every component without one renders as before; `{:ok, data}` for `{:ok, data}`; the component's own `{:error, faults}`, faults by path, which a host reports as the placement's faults, as it reports `declarations/2`'s; and `{:error, [{[], {:bad_prepare, answer}}]}` for an answer of neither shape, or faults that are no `{path, reason}` pairs with a list for a path.
+- **It is pure, and reads only what holds for the placement's life**: the settings and the context's stable fields, `Context.stable_fields/0` (`instance`, `root_font_size`, `heading_level`, `theme`, `preferences`, the locale among them, `bindings` and `schemas`). It never reads `mode`, `size`, `measured`, `ratio`, `motion`, `now`, `link` or `selection`, which change from render to render, nor a clock. So its data is valid for the placement's life: **the host runs it again when the settings or a stable field change** (a bound parameter's new value, the viewer's locale), and for nothing else.
+- **A render given `prepared: nil` builds the data itself** and renders the same, so a host that hasn't prepared (a test, an adopter's plain LiveView building assigns by hand) still gets the component's render. The data is the component's own term, read only by its render; no host looks inside it.
+
+The kit's `:prepared` check (04 §2) holds a component to all three.
+
+```test:prepare-dispatch
+prepare/3 answers {:ok, nil} for a component without prepare/2, the data of one with it, its own faults as given, and a bad_prepare fault for an answer of another shape or faults that are no pairs
+```
+
+```test:prepared-render
+a component without prepare/2 renders unchanged, its prepared nil; one with it receives what it prepared, and renders the same given nil; stable_fields/0 is the fields that hold for a placement's life
 ```
 
 ## 2. The context {#components-context}

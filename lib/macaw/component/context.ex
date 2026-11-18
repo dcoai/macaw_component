@@ -59,6 +59,7 @@ defmodule Macaw.Component.Context do
     :selection
   ]
   @required [:mode, :instance, :size, :now]
+  @stable [:instance, :root_font_size, :heading_level, :theme, :preferences, :bindings, :schemas]
   @motions [:full, :reduce]
   @local ~r/\A[A-Za-z0-9_-]+\z/
 
@@ -124,6 +125,18 @@ defmodule Macaw.Component.Context do
   @doc "The fields, in the order of spec/02 §2's table."
   @spec fields() :: [atom(), ...]
   def fields, do: @fields
+
+  @doc """
+  The fields that hold for a placement's life (spec/02 §1), in `fields/0`'s order: those a
+  component's `prepare/2` may read. A host prepares a placement again when one of them
+  changes, as when its settings do; the others (`mode`, `size`, `measured`, `ratio`,
+  `motion`, `now`, `link`, `selection`) change from render to render.
+
+      iex> Macaw.Component.Context.stable_fields()
+      [:instance, :root_font_size, :heading_level, :theme, :preferences, :bindings, :schemas]
+  """
+  @spec stable_fields() :: [atom(), ...]
+  def stable_fields, do: @stable
 
   # `seen` once every required field was met.
   @seen_all 0b1111

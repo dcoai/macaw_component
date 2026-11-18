@@ -6,7 +6,8 @@ defmodule Macaw.Component.RenderingTest do
 
   alias Macaw.Component
   alias Macaw.Component.{Assigns, Client, Context, Declarations, Drawn, Mode}
-  alias Macaw.Component.Test.{Cards, Scene, Work}
+  alias Macaw.Component.Test.{Broken, Cards, Scene, Work}
+  alias Macaw.Component.Test.Honest.Stat
   alias Macaw.Data.Delivery
   alias Macaw.Data.Format.Locale
 
@@ -27,8 +28,10 @@ defmodule Macaw.Component.RenderingTest do
       )
 
   @tag verifies: "assigns-keys"
-  test "assigns are the six keys; a missing or unknown key is a fault; a pure value is nil" do
-    assert Assigns.keys() == [:context, :settings, :declarations, :drawn, :deliveries, :value]
+  test "assigns are the seven keys; a missing or unknown key is a fault; prepared defaults to nil; a pure value is nil" do
+    assert Assigns.keys() ==
+             [:context, :settings, :declarations, :drawn, :deliveries, :value, :prepared]
+
     {:ok, pure} = Declarations.new([], nil)
     {:ok, contained} = Declarations.new([isolation: :contained], nil)
 
@@ -43,6 +46,13 @@ defmodule Macaw.Component.RenderingTest do
 
     assert {:ok, assigns} = Assigns.new(base)
     assert Map.keys(assigns) |> Enum.sort() == Enum.sort(Assigns.keys())
+    assert assigns.prepared == nil
+    assert Assigns.new(Keyword.put(base, :prepared, nil)) == {:ok, assigns}
+
+    assert {:ok, %{prepared: {:format, 2}}} =
+             Assigns.new(Keyword.put(base, :prepared, {:format, 2}))
+
+    assert {:ok, %{prepared: nil}} = Assigns.new(Map.new(base))
 
     assert {:ok, _} =
              Assigns.new(Keyword.merge(base, declarations: contained, value: %{state: 1}))
@@ -63,6 +73,89 @@ defmodule Macaw.Component.RenderingTest do
              {[:viewer], :unknown_key}
            ]
   end
+
+  @tag verifies: "prepare-dispatch"
+  test "prepare-dispatch: prepare/3 answers nil without prepare/2, the data with it, its faults, and a bad_prepare fault otherwise" do
+    ctx = context()
+    assert {:prepare, 3} in Component.__info__(:functions)
+    assert Component.prepare(Cards, %{}, ctx) == {:ok, nil}
+
+    {:ok, settings} = Component.settings(Stat, %{"places" => 1})
+
+    assert Component.prepare(Stat, settings, ctx) ==
+             {:ok, %{places: 1, decimal: ".", thousands: ","}}
+
+    prepare = fn flaw ->
+      {:ok, settings} = Component.settings(Broken.Prepared, %{"flaw" => flaw})
+      Component.prepare(Broken.Prepared, settings, ctx)
+    end
+
+    assert prepare.("none") == {:ok, "."}
+    assert prepare.("faults") == {:error, [{["flaw"], :unpreparable}]}
+    assert prepare.("malformed") == {:error, [{[], {:bad_prepare, :prepared}}]}
+
+    assert prepare.("bad_faults") ==
+             {:error, [{[], {:bad_prepare, {:error, [:unpreparable]}}}]}
+
+    assert Component.format_fault({[], {:bad_prepare, :prepared}}) ==
+             "prepare/2 answered :prepared"
+  end
+
+  @tag verifies: "prepared-render"
+  test "prepared-render: a component without prepare/2 renders unchanged; one with it receives what it prepared" do
+    ctx = context()
+    {:ok, declarations} = Component.declarations(Cards, %{})
+    {:ok, settings} = Component.settings(Cards, %{})
+
+    six = [
+      context: ctx,
+      settings: settings,
+      declarations: declarations,
+      drawn: :live,
+      deliveries: %{},
+      value: nil
+    ]
+
+    {:ok, unprepared} = Assigns.new(six)
+    assert Map.fetch(unprepared, :prepared) == {:ok, nil}
+    assert Component.prepare(Cards, settings, ctx) == {:ok, nil}
+    {:ok, prepared} = Assigns.new(Keyword.put(six, :prepared, nil))
+    assert unprepared == prepared
+    assert html(Cards.render(:content, unprepared)) == html(Cards.render(:content, prepared))
+
+    # Stat renders the format it is handed, so what it prepared is what it draws with.
+    {:ok, settings} = Component.settings(Stat, %{"places" => 1})
+    {:ok, declarations} = Component.declarations(Stat, %{"places" => 1})
+    {:ok, format} = Component.prepare(Stat, settings, ctx)
+    base = Keyword.merge(six, settings: settings, declarations: declarations)
+
+    render = fn data ->
+      html(Stat.render(:content, elem(Assigns.new(base ++ [prepared: data]), 1)))
+    end
+
+    assert render.(format) == "<p>Total: <data>1,234.5</data></p>"
+    assert render.(nil) == render.(format)
+    assert render.(%{format | decimal: "~"}) == "<p>Total: <data>1,234~5</data></p>"
+
+    {:ok, locale} = Locale.new(decimal: ",", thousands: ".", currency: {"", " €"})
+    german = context(preferences: %{zone: "UTC", units: :us, shortcuts: %{}, locale: locale})
+    assert {:ok, %{decimal: ",", thousands: "."}} = Component.prepare(Stat, settings, german)
+
+    assert Context.stable_fields() ==
+             [
+               :instance,
+               :root_font_size,
+               :heading_level,
+               :theme,
+               :preferences,
+               :bindings,
+               :schemas
+             ]
+
+    assert Context.stable_fields() -- Context.fields() == []
+  end
+
+  defp html(safe), do: safe |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
 
   @tag verifies: "context-new"
   test "a context defaults its font size, level, theme and preferences; every bad field at once" do

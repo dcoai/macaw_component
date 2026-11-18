@@ -23,6 +23,7 @@ defmodule Macaw.Component.ConformanceTest do
     {Honest.Glide,
      [now: @now, fixtures: [%{deliveries: %{"rows" => @sections}, requests: %{"key" => "next"}}]]},
     {Honest.Strip, [now: @now]},
+    {Honest.Stat, [now: @now, fixtures: [%{}, %{settings: %{"places" => 0, "label" => "Sum"}}]]},
     {Honest.Selecting,
      [
        now: @now,
@@ -79,7 +80,8 @@ defmodule Macaw.Component.ConformanceTest do
                :contained,
                :bindings,
                :context,
-               :selection
+               :selection,
+               :prepared
              ]
 
     assert Conformance.check_sets() == [:visual]
@@ -249,6 +251,13 @@ defmodule Macaw.Component.ConformanceTest do
       failed? =
         Conformance.check(check, Broken.Scene, now: @now) != [] or
           Conformance.check(check, Broken.Bound, @bound) != [] or
+          Enum.any?(
+            Broken.Prepared.flaws(),
+            &(Conformance.check(check, Broken.Prepared,
+                fixtures: [%{settings: %{"flaw" => &1}}],
+                now: @now
+              ) != [])
+          ) or
           Enum.any?(Broken.flaws(), &(broken(&1, check) != []))
 
       assert failed?, "no broken component fails #{check}"
@@ -531,6 +540,55 @@ defmodule Macaw.Component.ConformanceTest do
       assert check.(Honest.Selecting, Map.put(fixture, :selection, bad)) ==
                [{:kit, {{"options", nil, nil}, {[:fixtures, 0, :selection], :not_a_selection}}}]
     end
+  end
+
+  @tag verifies: "kit-prepared"
+  test "kit-prepared: prepare/2 answers data, purely and from stable fields, and render builds it itself given nil" do
+    prepared = fn flaw ->
+      Conformance.check(:prepared, Broken.Prepared,
+        fixtures: [%{settings: %{"flaw" => flaw}}],
+        now: @now
+      )
+    end
+
+    # Honest, and without prepare/2, it passes; so does every honest component.
+    assert prepared.("none") == []
+    assert Conformance.check(Broken.Prepared, fixtures: [%{}], now: @now) == []
+
+    for {component, opts} <- @honest,
+        do: assert(Conformance.check(:prepared, component, opts) == [], inspect(component))
+
+    where = {"fixture 1", nil, nil}
+
+    assert prepared.("faults") ==
+             [{:prepared, {where, {:bad_prepare, [{["flaw"], :unpreparable}]}}}]
+
+    assert prepared.("malformed") ==
+             [{:prepared, {where, {:bad_prepare, [{[], {:bad_prepare, :prepared}}]}}}]
+
+    assert {:prepared, {where, :impure_prepare}} in prepared.("impure")
+    assert prepared.("reads_size") == [{:prepared, {where, {:prepare_reads, :size}}}]
+    assert prepared.("reads_now") == [{:prepared, {where, {:prepare_reads, :now}}}]
+
+    assert prepared.("differs") ==
+             [{:prepared, {{"fixture 1", :content, :live}, :prepared_differs}}]
+
+    # The other checks render with the data a host would hand: a render that draws
+    # nothing without it passes them.
+    assert Conformance.check(:modes, Broken.Prepared,
+             fixtures: [%{settings: %{"flaw" => "differs"}}],
+             now: @now
+           ) == []
+
+    for flaw <- Broken.Prepared.flaws() -- ["none"],
+        finding <- prepared.(flaw) do
+      line = Conformance.format(finding)
+      refute String.contains?(line, "\n")
+      assert line =~ ~r/\Aprepared \(fixture 1(, :content, live)?\): prepare|renders/
+    end
+
+    assert Conformance.format({:prepared, {where, {:prepare_reads, :size}}}) ==
+             "prepared (fixture 1): prepare/2 answers differently when the context's size changes, which doesn't hold for a placement's life"
   end
 
   @tag verifies: "kit-fixtures"

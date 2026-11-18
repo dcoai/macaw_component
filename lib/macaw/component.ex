@@ -111,6 +111,8 @@ defmodule Macaw.Component do
   @callback clock(value(), ms :: integer()) :: value()
   @callback request(value(), request()) :: {answer :: term(), value()}
   @callback segments(value()) :: drawing()
+  @callback prepare(settings :: map(), Macaw.Component.Context.t()) ::
+              {:ok, term()} | {:error, [fault()]}
 
   @optional_callbacks budget: 3,
                       budget: 4,
@@ -127,7 +129,8 @@ defmodule Macaw.Component do
                       tick: 2,
                       clock: 2,
                       request: 2,
-                      segments: 1
+                      segments: 1,
+                      prepare: 2
 
   defmacro __using__(opts) do
     info =
@@ -633,6 +636,41 @@ defmodule Macaw.Component do
 
   defp field_of(key, _requires, _bindings), do: {:ok, key}
 
+  @doc """
+  The data a placement prepares for its renders (spec/01 §1, 02 §1): the component's
+  `prepare/2`, handed the validated settings and the context, run by the host once per
+  placement at validation and again when the settings or a stable field of the context
+  (`Macaw.Component.Context.stable_fields/0`) change; its data reaches every render as the
+  `prepared` assign. `{:ok, nil}` for a component without `prepare/2`; else `{:ok, data}`
+  for `{:ok, data}`, the component's own `{:error, faults}` as given, and
+  `{:error, [{[], {:bad_prepare, answer}}]}` for an answer of neither shape, or faults that
+  are no `{path, reason}` pairs with a list for a path.
+  """
+  @spec prepare(module(), map(), Macaw.Component.Context.t()) ::
+          {:ok, term()} | {:error, [fault(), ...]}
+  def prepare(module, settings, %Macaw.Component.Context{} = context) when is_map(settings) do
+    if exported?(module, :prepare, 2) do
+      case module.prepare(settings, context) do
+        {:ok, data} ->
+          {:ok, data}
+
+        {:error, [_ | _] = faults} = error ->
+          if faults?(faults), do: error, else: {:error, [{[], {:bad_prepare, error}}]}
+
+        other ->
+          {:error, [{[], {:bad_prepare, other}}]}
+      end
+    else
+      {:ok, nil}
+    end
+  end
+
+  # A component's own faults: a proper list of `{path, reason}`, each path a list.
+  defp faults?(faults) do
+    not List.improper?(faults) and
+      Enum.all?(faults, &match?({path, _reason} when is_list(path), &1))
+  end
+
   @doc "Whether a module exports every contained transition."
   @spec contained?(module()) :: boolean()
   def contained?(module) do
@@ -849,6 +887,7 @@ defmodule Macaw.Component do
   defp words({:missing, list}) when is_list(list), do: "lacks #{inspect(list)}"
   defp words({:bad_declarations, other}), do: "declarations/1 answered #{inspect(other)}"
   defp words({:bad_parameters, other}), do: "parameters/0 answered #{inspect(other)}"
+  defp words({:bad_prepare, other}), do: "prepare/2 answered #{inspect(other)}"
   defp words(reason), do: inspect(reason)
 
   @doc false

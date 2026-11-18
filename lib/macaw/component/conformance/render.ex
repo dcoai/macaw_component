@@ -127,7 +127,20 @@ if Code.ensure_loaded?(LazyHTML) do
     end
 
     @doc false
-    # The assigns of a fixture rendered in a context, drawn as given or as the deliveries say.
+    # The data a placement prepared for these settings in this context, as a host hands it
+    # to every render (spec/02 §1.1): `nil` for a component without `prepare/2`, and for one
+    # whose answer is no data, which the :prepared check finds.
+    @spec prepared(module(), map(), Context.t()) :: term()
+    def prepared(module, settings, context) do
+      case Component.prepare(module, settings, context) do
+        {:ok, data} -> data
+        {:error, _faults} -> nil
+      end
+    end
+
+    @doc false
+    # The assigns of a fixture rendered in a context, drawn as given or as the deliveries
+    # say, with the data its placement prepared.
     @spec assigns(module(), map(), map(), Component.Declarations.t(), Context.t(), atom() | nil) ::
             map()
     def assigns(module, fixture, settings, declarations, context, drawn \\ nil) do
@@ -149,7 +162,8 @@ if Code.ensure_loaded?(LazyHTML) do
           declarations: declarations,
           drawn: drawn,
           deliveries: deliveries,
-          value: value
+          value: value,
+          prepared: prepared(module, settings, context)
         )
 
       assigns

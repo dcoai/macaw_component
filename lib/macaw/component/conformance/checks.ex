@@ -7,7 +7,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
     alias Macaw.Component
     alias Macaw.Component.{Client, Context, Drawn, Mode}
-    alias Macaw.Component.Conformance.{Html, Render, Segments, Selection}
+    alias Macaw.Component.Conformance.{Html, Prepared, Render, Segments, Selection}
     alias Macaw.Data.{Delivery, Schema, Table}
 
     @composite_roles ~w(grid tree tablist listbox radiogroup toolbar)
@@ -199,6 +199,10 @@ if Code.ensure_loaded?(LazyHTML) do
 
     # :selection — a pure component renders under a selection, and as before under none.
     defp what(:selection, module, opts), do: Selection.findings(module, opts)
+
+    # :prepared — prepare/2 is pure, reads only stable fields, and spares render nothing
+    # it couldn't build itself.
+    defp what(:prepared, module, opts), do: Prepared.findings(module, opts)
 
     # :bindings — a fixture's bound fields renamed render the same, once names are restored.
     defp what(:bindings, module, opts) do
@@ -1019,7 +1023,8 @@ if Code.ensure_loaded?(LazyHTML) do
             declarations: declarations,
             drawn: :live,
             deliveries: %{},
-            value: value
+            value: value,
+            prepared: Render.prepared(module, settings, context)
           )
 
         Render.render(module, kind, assigns)

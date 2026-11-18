@@ -47,7 +47,8 @@ if Code.ensure_loaded?(LazyHTML) do
       :contained,
       :bindings,
       :context,
-      :selection
+      :selection,
+      :prepared
     ]
 
     # Check sets by name, in order: `{set, checks}`.
@@ -63,7 +64,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
         iex> Macaw.Component.Conformance.checks()
         [:declarations, :kinds, :modes, :delivery, :headings, :names, :keyboard, :colors, :ids,
-         :drawn, :budget, :order, :contained, :bindings, :context, :selection]
+         :drawn, :budget, :order, :contained, :bindings, :context, :selection, :prepared]
     """
     @spec checks() :: [atom(), ...]
     def checks, do: @checks
@@ -294,6 +295,21 @@ if Code.ensure_loaded?(LazyHTML) do
 
     defp words({:changed_under, {:selection, nil}}),
       do: "renders otherwise under selection: nil than in a context built without it"
+
+    defp words({:bad_prepare, faults}),
+      do:
+        "prepare/2 answered no data: " <>
+          Enum.map_join(faults, "; ", &Macaw.Component.format_fault/1)
+
+    defp words(:impure_prepare), do: "prepare/2 answers differently for equal inputs"
+
+    defp words({:prepare_reads, field}),
+      do:
+        "prepare/2 answers differently when the context's #{field} changes, " <>
+          "which doesn't hold for a placement's life"
+
+    defp words(:prepared_differs),
+      do: "renders otherwise given prepared: nil than given what prepare/2 answered"
 
     defp words(other), do: inspect(other)
 

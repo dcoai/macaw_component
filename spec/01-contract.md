@@ -71,10 +71,13 @@ end
 @callback request(value, {name :: String.t(), payload :: term()}) :: {answer :: term(), value}
 # optional beside them, 02 §7.6:
 @callback segments(value) :: {token :: String.t(), [{key :: String.t(), token :: String.t(), iodata()}]}
+# optional for any component, 02 §1.1:
+@callback prepare(settings :: map(), Macaw.Component.Context.t()) :: {:ok, term()} | {:error, [fault]}
 ```
 
-- **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `budget/4`, `order/2`, `reducer/3`, `reducer/4`, `variables/1` and the transitions are optional callbacks with no default.
+- **`parameters/0`** defaults to `%{}`, and **`declarations/1`** to `{:ok, []}`; `budget/3`, `budget/4`, `order/2`, `reducer/3`, `reducer/4`, `variables/1`, `prepare/2` and the transitions are optional callbacks with no default.
 - **A `:contained` component may add** `init/3`, initialized again from the value it replaces; `tick_interval/1` and `tick/2`, a pair, stepping itself on the host's ticks; `clock/2`, the easing clock a host that ticks gives; `request/2`, answering what its hook asks; and `segments/1`, its drawing as raw keyed segments a runtime streams. Each is optional, so a component without them is contained as before. 02 §7.1–§7.4 and §7.6 specify them and their dispatch functions.
+- **Any component may add `prepare/2`** (#89): the data its placement builds once, at validation, from its settings and the context's stable fields, which every render receives as the `prepared` assign. It is pure, and a render given `prepared: nil` builds the data itself and renders the same. 02 §1.1 specifies it.
 - **`render/2`** answers any value of the `Phoenix.HTML.Safe` protocol: a HEEx render, `{:safe, iodata}`, or a string, escaped.
 
 **The dispatch functions** in `Macaw.Component` are how a host reaches a component. Each answers a value and never raises for a component's bad answer:
@@ -87,6 +90,7 @@ end
 - **`reducer/4`**, given the same: `{:ok, nil}` for a component without `reducer/4` or `reducer/3`; otherwise `{:ok, reducer}` for `{name, count}`, `:none` or `nil`, and `{:error, {:bad_reducer, answer}}` for anything else (§1.4).
 - **`order/3`**: `{:ok, []}` for a component without `order/2`; otherwise `{:ok, order}` for an order whose field keys are of `Macaw.Data.Source.Order`'s shape and whose role keys pass the slot's declarations, and `{:error, {:bad_order, answer}}` for anything else (§1.4).
 - **`resolve_order/4`**: the same order in fields for a slot's resolved bindings, the one a request takes: `{:ok, order}` or `{:error, {:bad_order, answer}}` (§1.4).
+- **`prepare/3`**, given the validated settings and the context: `{:ok, nil}` for a component without `prepare/2`; otherwise `{:ok, data}`, the component's own `{:error, faults}`, or `{:error, [{[], {:bad_prepare, answer}}]}` for anything else (02 §1.1).
 
 **Faults** are `{path, reason}` pairs, the path a list of keys from the declaration's root, every fault at once, ordered by path (as in [macaw_data 01 §1.8](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-faults)). `Macaw.Component.format_fault/1` words one as a line a person reads.
 

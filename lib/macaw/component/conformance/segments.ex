@@ -45,7 +45,8 @@ if Code.ensure_loaded?(LazyHTML) do
           declarations: declarations,
           drawn: :live,
           deliveries: %{},
-          value: value
+          value: value,
+          prepared: Render.prepared(module, settings, context)
         )
 
       streams =
