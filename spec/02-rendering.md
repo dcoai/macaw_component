@@ -4,7 +4,7 @@ How a component renders: with what (§1, §2), in which modes (§3), to which ru
 
 ## 1. The assigns {#components-assigns}
 
-`render(kind, assigns)` receives a map with these atom keys, built by `Macaw.Component.Assigns.new/1`, which refuses a missing key or one it doesn't know (`{:error, faults}`); `prepared` alone may be left out, and is then `nil`:
+`render(kind, assigns)` receives a map with these atom keys, built by `Macaw.Component.Assigns.new/1`, which refuses a missing key or one it doesn't know (`{:error, faults}`); `prepared` and `held` may be left out, and are then `nil`:
 
 | Key | Value |
 |---|---|
@@ -15,11 +15,12 @@ How a component renders: with what (§1, §2), in which modes (§3), to which ru
 | `deliveries` | for a `:pure` component, the latest `Macaw.Data.Delivery` of each bound slot, by slot name; a slot not delivered yet is absent |
 | `value` | for a `:contained` component, its value (§7); `nil` for a pure one |
 | `prepared` | what its placement prepared, `prepare/2`'s data (below); `nil` for a component without `prepare/2` |
+| `held` | the rows its host already holds, a map `%{{scope, version} => iodata}` (§1.2), or `nil`; anything else is `{[:held], :bad_value}` |
 
 A HEEx render reads them as `@context`, `@settings` and so on. Nothing else reaches a component: not the viewer, not another component, not the page.
 
 ```test:assigns-keys
-assigns are built from the seven keys, a missing or unknown key is a fault, prepared alone may be left out and is then nil, and a pure component's value is nil
+assigns are built from the eight keys, a missing or unknown key is a fault, prepared and held may be left out and are then nil, held is nil or a map, and a pure component's value is nil
 ```
 
 ### 1.1 Prepared data {#components-prepared}
@@ -38,6 +39,20 @@ prepare/3 answers {:ok, nil} for a component without prepare/2, the data of one 
 
 ```test:prepared-render
 a component without prepare/2 renders unchanged, its prepared nil; one with it receives what it prepared, and renders the same given nil; stable_fields/0 is the fields that hold for a placement's life
+```
+
+### 1.2 Held rows {#components-held}
+
+A render that draws many rows can answer them as **keyed parts** (#93, for macaw#465), as macaw's built-in table does (its spec/05 §6.1): a struct implementing `Phoenix.HTML.Safe` whose `rows` are `[{key, version, markup}]` in the order drawn, beside its other parts, and whose `scope` is what every row's markup reads besides its own version. Flattened, it is the render's bytes. **Equal `{scope, version}` means equal markup**, a property the component holds for its own render, and a `nil` version marks markup never to be reused. A runtime that places rows by key keeps a row's markup by `{scope, version}`.
+
+- **The host hands back what it holds** as the `held` assign: a map from `{scope, version}` to the markup it holds for that row, built from the rows it already placed and any it shares between renders, or `nil`. It is a value, never a callback, so the render stays a pure function of its assigns. The host reads a render only by that shape, never by its module.
+- **A render may take a held row in place of drawing it**: for a row whose `{scope, version}` is in `held`, with its own scope and a version other than `nil`, it answers the held markup and doesn't draw the row. It still answers every row's key and version, and draws every other row. An entry under another scope, or for a `nil` version, it ignores.
+- **A render given `held: nil` draws every row and answers the same bytes**, so a host that holds nothing (a test, an adopter building assigns by hand) gets the same render. A component that ignores `held` conforms.
+
+The kit's `:held` check (04 §2) holds a render to the last two.
+
+```test:held-assign
+held is nil when left out, kept as given when a map, and any other value a bad_value fault
 ```
 
 ## 2. The context {#components-context}

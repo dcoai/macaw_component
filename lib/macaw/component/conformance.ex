@@ -48,7 +48,8 @@ if Code.ensure_loaded?(LazyHTML) do
       :bindings,
       :context,
       :selection,
-      :prepared
+      :prepared,
+      :held
     ]
 
     # Check sets by name, in order: `{set, checks}`.
@@ -64,7 +65,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
         iex> Macaw.Component.Conformance.checks()
         [:declarations, :kinds, :modes, :delivery, :headings, :names, :keyboard, :colors, :ids,
-         :drawn, :budget, :order, :contained, :bindings, :context, :selection, :prepared]
+         :drawn, :budget, :order, :contained, :bindings, :context, :selection, :prepared, :held]
     """
     @spec checks() :: [atom(), ...]
     def checks, do: @checks
@@ -310,6 +311,9 @@ if Code.ensure_loaded?(LazyHTML) do
 
     defp words(:prepared_differs),
       do: "renders otherwise given prepared: nil than given what prepare/2 answered"
+
+    defp words(:held_differs),
+      do: "renders other bytes given held rows than given held: nil, which draws them"
 
     defp words(other), do: inspect(other)
 

@@ -7,7 +7,7 @@ if Code.ensure_loaded?(LazyHTML) do
 
     alias Macaw.Component
     alias Macaw.Component.{Client, Context, Drawn, Mode}
-    alias Macaw.Component.Conformance.{Html, Prepared, Render, Segments, Selection}
+    alias Macaw.Component.Conformance.{Held, Html, Prepared, Render, Segments, Selection}
     alias Macaw.Data.{Delivery, Schema, Table}
 
     @composite_roles ~w(grid tree tablist listbox radiogroup toolbar)
@@ -203,6 +203,9 @@ if Code.ensure_loaded?(LazyHTML) do
     # :prepared — prepare/2 is pure, reads only stable fields, and spares render nothing
     # it couldn't build itself.
     defp what(:prepared, module, opts), do: Prepared.findings(module, opts)
+
+    # :held — a render given the rows its host holds answers the bytes it draws with none.
+    defp what(:held, module, opts), do: Held.findings(module, opts)
 
     # :bindings — a fixture's bound fields renamed render the same, once names are restored.
     defp what(:bindings, module, opts) do

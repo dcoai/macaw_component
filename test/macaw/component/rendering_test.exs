@@ -27,10 +27,36 @@ defmodule Macaw.Component.RenderingTest do
         1
       )
 
+  @tag verifies: "held-assign"
+  test "held-assign: held is nil when left out, kept as given when a map, and anything else a fault" do
+    {:ok, pure} = Declarations.new([], nil)
+
+    base = [
+      context: context(),
+      settings: %{},
+      declarations: pure,
+      drawn: :live,
+      deliveries: %{},
+      value: nil
+    ]
+
+    {:ok, assigns} = Assigns.new(base)
+    assert assigns.held == nil
+    assert Assigns.new(Keyword.put(base, :held, nil)) == {:ok, assigns}
+
+    held = %{{{"c1"}, {"v", 0}} => ["<li>", "a", "</li>"]}
+    assert {:ok, %{held: ^held}} = Assigns.new(Keyword.put(base, :held, held))
+    assert {:ok, %{held: %{}}} = Assigns.new(Keyword.put(base, :held, %{}))
+
+    for bad <- [[:rows], {:held, 1}, "rows"],
+        do:
+          assert(Assigns.new(Keyword.put(base, :held, bad)) == {:error, [{[:held], :bad_value}]})
+  end
+
   @tag verifies: "assigns-keys"
-  test "assigns are the seven keys; a missing or unknown key is a fault; prepared defaults to nil; a pure value is nil" do
+  test "assigns are the eight keys; a missing or unknown key is a fault; prepared and held default to nil; a pure value is nil" do
     assert Assigns.keys() ==
-             [:context, :settings, :declarations, :drawn, :deliveries, :value, :prepared]
+             [:context, :settings, :declarations, :drawn, :deliveries, :value, :prepared, :held]
 
     {:ok, pure} = Declarations.new([], nil)
     {:ok, contained} = Declarations.new([isolation: :contained], nil)
@@ -53,6 +79,8 @@ defmodule Macaw.Component.RenderingTest do
              Assigns.new(Keyword.put(base, :prepared, {:format, 2}))
 
     assert {:ok, %{prepared: nil}} = Assigns.new(Map.new(base))
+
+    assert assigns.held == nil
 
     assert {:ok, _} =
              Assigns.new(Keyword.merge(base, declarations: contained, value: %{state: 1}))

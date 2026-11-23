@@ -81,7 +81,8 @@ defmodule Macaw.Component.ConformanceTest do
                :bindings,
                :context,
                :selection,
-               :prepared
+               :prepared,
+               :held
              ]
 
     assert Conformance.check_sets() == [:visual]
@@ -589,6 +590,37 @@ defmodule Macaw.Component.ConformanceTest do
 
     assert Conformance.format({:prepared, {where, {:prepare_reads, :size}}}) ==
              "prepared (fixture 1): prepare/2 answers differently when the context's size changes, which doesn't hold for a placement's life"
+  end
+
+  @items Delivery.new!([%{title: "One"}, %{title: "Two"}, %{title: "Three"}])
+
+  @tag verifies: "kit-held"
+  test "kit-held: a render given held rows answers the bytes it draws given held: nil" do
+    held = fn component, flaw ->
+      Conformance.check(:held, component,
+        fixtures: [%{settings: flaw, deliveries: %{"items" => @items}}],
+        now: @now
+      )
+    end
+
+    # A keyed render that takes its held rows passes every check; one that isn't keyed
+    # passes, given entries it must ignore.
+    assert held.(Honest.Keyed, %{}) == []
+    opts = [fixtures: [%{deliveries: %{"items" => @items}}], now: @now]
+    assert Conformance.check(Honest.Keyed, opts) == []
+    assert held.(Broken.Held, %{"flaw" => "none"}) == []
+
+    for {component, opts} <- @honest,
+        do: assert(Conformance.check(:held, component, opts) == [], inspect(component))
+
+    where = {"fixture 1", :content, :live}
+
+    for flaw <- Broken.Held.flaws() -- ["none"] do
+      assert held.(Broken.Held, %{"flaw" => flaw}) == [{:held, {where, :held_differs}}], flaw
+    end
+
+    assert Conformance.format({:held, {where, :held_differs}}) ==
+             "held (fixture 1, :content, live): renders other bytes given held rows than given held: nil, which draws them"
   end
 
   @tag verifies: "kit-fixtures"

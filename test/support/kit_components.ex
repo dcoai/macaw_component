@@ -1379,3 +1379,113 @@ defmodule Macaw.Component.Test.Broken.Prepared do
 
   def render(:content, assigns), do: Kit.drawn_or(assigns, "<p>Prepared</p>")
 end
+
+defmodule Macaw.Component.Test.Keyed do
+  @moduledoc false
+  # A keyed render (spec/02 §1.2): a head, rows `{key, version, markup}` under a scope,
+  # and a tail, flattening to the three in order.
+  defstruct [:head, :rows, :tail, :scope]
+
+  defimpl Phoenix.HTML.Safe do
+    def to_iodata(%{head: head, rows: rows, tail: tail}),
+      do: [head, Enum.map(rows, &elem(&1, 2)), tail]
+  end
+
+  # Each item's title, by either spelling.
+  def titles(deliveries) do
+    for row <- deliveries |> Map.fetch!("items") |> Macaw.Data.Delivery.named_rows!(),
+        do: row["title"] || row[:title]
+  end
+
+  def row(title), do: ["<li>", Phoenix.HTML.Engine.html_escape(title), "</li>"]
+end
+
+defmodule Macaw.Component.Test.Honest.Keyed do
+  @moduledoc false
+  # A list answered as keyed rows (spec/02 §1.2), each versioned by its title, which is all
+  # its markup reads beyond the scope; a row whose `{scope, version}` its host holds takes
+  # the held markup and isn't drawn.
+  use Macaw.Component, name: "test.honest.keyed", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Keyed, Test.Kit}
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, slots: %{"items" => %{requires: %{"title" => %{type: :text}}}}}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: %{"items" => _}} = assigns) do
+    scope = {ctx.instance}
+    held = assigns.held || %{}
+    h = Context.heading(ctx, 0)
+
+    rows =
+      for {title, i} <- Enum.with_index(Keyed.titles(assigns.deliveries)) do
+        version = {"title", title}
+        {i, version, Map.get_lazy(held, {scope, version}, fn -> Keyed.row(title) end)}
+      end
+
+    %Keyed{
+      head: ~s(<section id="#{Context.id(ctx, "items")}"><#{h}>Items</#{h}><ul>),
+      rows: rows,
+      tail: "</ul></section>",
+      scope: scope
+    }
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+end
+
+defmodule Macaw.Component.Test.Broken.Held do
+  @moduledoc false
+  # Honest, as Honest.Keyed is, unless its "flaw" setting names a way a render given held
+  # rows breaks the :held check (spec/04 §2): taking a held row under any scope, taking a
+  # row whose version is nil, or dropping the rows it holds.
+  use Macaw.Component, name: "test.broken.held", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Keyed, Test.Kit}
+
+  @flaws ~w(none any_scope nil_version drops)
+  def flaws, do: @flaws
+
+  @impl true
+  def parameters, do: %{"flaw" => %{type: :category, values: @flaws, default: "none"}}
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, slots: %{"items" => %{requires: %{"title" => %{type: :text}}}}}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: %{"items" => _}} = assigns) do
+    flaw = assigns.settings["flaw"]
+    scope = {ctx.instance}
+    held = assigns.held || %{}
+    h = Context.heading(ctx, 0)
+
+    rows =
+      for {title, i} <- Enum.with_index(Keyed.titles(assigns.deliveries)) do
+        version = if flaw == "nil_version", do: nil, else: {"title", title}
+        {i, version, markup(flaw, held, scope, version, title)}
+      end
+
+    %Keyed{
+      head: ~s(<section id="#{Context.id(ctx, "items")}"><#{h}>Items</#{h}><ul>),
+      rows: rows,
+      tail: "</ul></section>",
+      scope: scope
+    }
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+
+  defp markup("any_scope", held, _scope, version, title) do
+    case Enum.find(held, fn {{_scope, v}, _markup} -> v == version end) do
+      {_key, markup} -> markup
+      nil -> Keyed.row(title)
+    end
+  end
+
+  defp markup("drops", held, scope, version, title),
+    do: if(is_map_key(held, {scope, version}), do: [], else: Keyed.row(title))
+
+  defp markup(_flaw, held, scope, version, title),
+    do: Map.get_lazy(held, {scope, version}, fn -> Keyed.row(title) end)
+end
