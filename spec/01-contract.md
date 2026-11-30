@@ -120,7 +120,7 @@ A component's settings schema is a map of **parameters**, one shape for every co
 **Parameters are static** (macaw_compose#137): `parameters/0` takes no settings, because settings are validated against it before `declarations/1` is called. A parameter whose legal values depend on data says so with `legal_for: {slot, field, fact}`, which the host that binds the slot resolves; the parameter itself doesn't change.
 
 **Types.** A parameter's `type` is one of:
-- a **data-model type** (`:time`, `:number`, `:category`, `:text`, `:color`, `:point`, [macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data));
+- a **data-model type** (`:time`, `:number`, `:category`, `:text`, `:point`; data holds no color, so a color a component takes is its own to check, §1.3, [macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data));
 - **`{:document, type}`**, a nested document of a document type, validated by its own kernel rules: how a whole visualize design is a cell's settings;
 - **`:term`**, any value the component validates itself in `declarations/1`, allowed only for documents migrated from untyped forms (visualize's old variables), never for new parameters.
 
@@ -203,6 +203,12 @@ A **slot** is a typed input: `%{requires: %{role => requirement}, doc: "…"}`. 
 
 A slot's `doc` is optional; a slot with no roles reads whole rows (a table showing every field).
 
+**The six types are macaw_data's:** `:time`, `:number`, `:category`, `:text`, `:point` and `:term` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema)). **Data holds no color** ([macaw_data 01 §1.7](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-colors), #99): a column of colors is a `:term` column, so a role that reads colors requires `:term`. The component reading it checks each value as a color with `Macaw.Layers.Color`, and a value that is none is its fault at the binding. A role requiring `:color` is the fault `{[:requires, role, :type], {:unknown_type, :color}}`, like any type that isn't one of the six.
+
+```test:slots-term
+a role requiring :term binds a :term field, holding colors; a role requiring :color is an unknown type; a :term role has no order
+```
+
 **Checking a binding before data flows.** `Macaw.Component.Slot.check(slot, schema, fields)` checks a binding of the slot to a source of a `Macaw.Data.Schema`, `fields` mapping each role to the field (or, for a `many` role, the non-empty list of fields) it reads. It answers `:ok` or `{:error, faults}`, each at `[role]`, every one at once:
 - `:unbound`: a required role with no field. **A `window` role left unbound reads the schema's window field**, so a time series binds by its data alone;
 - `{:missing, field}`: no such field in the schema, compared by either spelling;
@@ -249,7 +255,7 @@ A component that draws rows declares, for each slot, a **row budget** as a funct
 - a role the slot doesn't declare, a slot the component doesn't declare, or settings that build no declarations;
 - a role named by two keys;
 - a `many` role, which holds no one field to sort by;
-- a role any of whose types has no order (`:point`, `:color`, [macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)), so that no binding `Slot.check/3` passes can fail the order against its schema.
+- a role any of whose types has no order (`:point`, `:term`, [macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)), so that no binding `Slot.check/3` passes can fail the order against its schema.
 
 **A host resolves an order before it builds a request.** `Macaw.Data.Source.Order` has no roles and doesn't learn them: a request's order is fields. `Macaw.Component.resolve_order(module, slot, settings, bindings)` answers `{:ok, order}`, an order of that shape, where `bindings` is the slot's resolved binding, `Slot.resolve/3`'s answer (§1.3):
 - a role key takes the field the role is bound to, so a `window` role left unbound reads the schema's window field, by `Slot.resolve/3`'s rule;

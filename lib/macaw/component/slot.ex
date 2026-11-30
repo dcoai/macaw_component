@@ -10,7 +10,9 @@ defmodule Macaw.Component.Slot do
   alias Macaw.Data.{Quantity, Schema}
   alias Macaw.Data.Source.Order
 
-  @types [:time, :number, :category, :text, :color, :point]
+  # macaw_data's types (its 01 §1.2). It holds no color: a column of colors is `:term`, and
+  # a component reading colors from one checks each with `Macaw.Layers.Color` (#99).
+  @types [:time, :number, :category, :text, :point, :term]
   @requirement_keys [:type, :window, :identity, :quantity, :many, :optional, :doc]
   @flags [:window, :identity, :many, :optional]
 

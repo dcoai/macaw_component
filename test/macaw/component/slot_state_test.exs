@@ -85,6 +85,23 @@ defmodule Macaw.Component.SlotStateTest do
              Declarations.new([slots: %{"s" => %{requires: %{"a" => %{type: :nope}}}}], nil)
   end
 
+  @tag verifies: "slots-term"
+  test "colors are a :term role: data holds no color, and :color is no type of a slot's" do
+    colors = Schema.new!(%{"name" => %{type: :category}, "swatch" => %{type: :term}})
+    {:ok, slot} = Slot.new(%{requires: %{"fill" => %{type: :term}, "who" => %{type: :category}}})
+
+    assert Slot.check(slot, colors, %{"fill" => "swatch", "who" => "name"}) == :ok
+
+    assert Slot.check(slot, colors, %{"fill" => "name", "who" => "name"}) ==
+             {:error, [{["fill"], {:type, [:term], :category}}]}
+
+    assert Slot.new(%{requires: %{"fill" => %{type: :color}}}) ==
+             {:error, [{[:requires, "fill", :type], {:unknown_type, :color}}]}
+
+    {:ok, built} = Slot.new(%{requires: %{"fill" => %{type: :term}}})
+    refute Slot.orderable?(built.requires["fill"])
+  end
+
   @tag verifies: "slots-check"
   test "a binding passes when every role's field meets its requirements" do
     s =

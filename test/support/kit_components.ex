@@ -603,7 +603,7 @@ defmodule Macaw.Component.Test.Ordered do
              "label" => %{type: :text, optional: true},
              "values" => %{type: :number, many: true, optional: true},
              "at" => %{type: :point, optional: true},
-             "mixed" => %{type: [:number, :color], optional: true}
+             "mixed" => %{type: [:number, :term], optional: true}
            }
          }
        }}

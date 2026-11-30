@@ -330,8 +330,7 @@ defmodule Macaw.Component.ContractTest do
     assert asked.({:ok, %{"answer.x" => %{type: :nope}}}) ==
              {:error,
               [
-                {["answer.x", :type],
-                 {:enum, [:time, :number, :category, :text, :color, :point, :term]}}
+                {["answer.x", :type], {:enum, [:time, :number, :category, :text, :point, :term]}}
               ]}
 
     assert asked.(:nope) == {:error, [{[], {:bad_variables, :nope}}]}
