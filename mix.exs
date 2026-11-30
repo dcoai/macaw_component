@@ -59,9 +59,10 @@ defmodule Macaw.Component.MixProject do
     [
       # Themes, their roles and cues (spec/00 §2).
       {:macaw_layers, "~> 0.5.0"},
-      # Parameters, schemas, deliveries and the interaction event (spec/00 §2): 0.20.0
-      # holds no color and types a column of colors :term (macaw_data#447, #99, #104).
-      {:macaw_data, "~> 0.20.0"},
+      # Parameters, schemas, deliveries and the interaction event (spec/00 §2): 0.20 holds
+      # no color and types a column of colors :term (macaw_data#447, #99, #104); 0.20.1
+      # formats a measure at its cost before ucum (macaw_data#459, #106).
+      {:macaw_data, "~> 0.20.1"},
       # The safe-markup protocol a render answers in (spec/00 §2); not Phoenix, not LiveView.
       {:phoenix_html, "~> 4.1"},
       # The conformance kit reads renders with it, and compiles only when it is present.

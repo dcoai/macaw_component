@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **macaw_data `~> 0.20.1`** (#106, #105): 0.20.1 formats a measure at its cost before ucum (dco-tek/macaw/macaw_data#458, #459).
 - **macaw_data `~> 0.20.0` from Hex** (#104). 0.20.0 holds no color and reads units through `ucum` (dco-tek/macaw/macaw_data#447, #441). macaw_component takes it from Hex where it was pinned by git at #447's merge.
 - **New: a kit fixture takes `colors`, and every context the kit builds carries them** (#103, #101, spec/04 §3). The bindings check renames a slot's fields, and the colors' fields follow, so a component that colors a value by the page's colors (`Context.color/3`) is checked doing so. Colors the context refuses are a kit finding at `[:fixtures, i, :colors | path]`.
 - **New: the render context carries the page's colors, `Context.colors` and `Context.color/3`** (#101, #102, spec/02 §2). Data holds no color, so a page or design declares the colors for a field's values (`%{field => %{value => color}}`), and the host hands them to every cell. `Context.color(context, field, value)` looks a value up, so the Frame, its Legend and the built-ins color a value alike: the mapping first, then its `status` role, then its position. `Context.new/1` judges the mapping, a non-color being `{[:colors, field, value], :not_a_color}`. It is a stable field. It is additive: a context without it has `%{}`.
