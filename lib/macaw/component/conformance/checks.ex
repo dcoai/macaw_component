@@ -807,7 +807,9 @@ if Code.ensure_loaded?(LazyHTML) do
                 fixture
                 | deliveries: deliveries,
                   bindings: Map.put(fixture.bindings, slot, roles),
-                  schemas: schemas
+                  schemas: schemas,
+                  # The colors of a renamed field follow it (#103).
+                  colors: rename_keys(Map.get(fixture, :colors, %{}), renames)
               }}
     end
 

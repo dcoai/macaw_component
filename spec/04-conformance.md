@@ -115,6 +115,7 @@ A component whose declarations depend on its settings ships **a fixture set**, o
 - `schemas`: each slot's schema, a `%Macaw.Data.Schema{}` or the attrs `Schema.new/1` builds one from, `%{}` by default (#19). Every context the kit builds carries them as its `schemas`, so a component that reads a unit or a label through its context (02 §2) is checked as it draws, not in its fallback; a host always has them, since a surface's validation resolves them. Attrs that don't build a schema are a kit finding under `[:fixtures, i, :schemas, slot]`.
 
 - `requests`: a payload per declared request name, `%{}` by default, which the `:contained` check asks each request with; a name without one is asked with `nil`.
+- `colors`: the colors a page declares for a field's values, `%{field => %{value => color}}` (the context's `colors`, 02 §2, #103), `%{}` by default. Every context the kit builds for the fixture carries them, and a check that renames a slot's fields renames the colors' fields with them, so a component that colors a value by the page's colors is checked doing so. Colors the context refuses are kit findings under `[:fixtures, i, :colors | path]`.
 - `selection`: the selection the `:selection` check renders under (§2), in the shape of the context's `selection` (02 §2), `nil` by default, when the kit makes one. Only that check's contexts carry it, so every other check renders with nothing selected, as a host does until something is; a selection the context refuses is a kit finding under `[:fixtures, i, :selection]`.
 
 An unknown key, and a fixture that is no map, is a kit finding at its path (§1).
@@ -129,6 +130,10 @@ the kit runs every fixture and names a finding by its fixture; defaults fill a b
 
 ```test:kit-schemas-version
 a component that checks its delivery's schema version against its slot's schema passes the bindings check: the renamed delivery names the renamed schema's version; a delivery naming no version is renamed as it is
+```
+
+```test:kit-colors
+a fixture's colors reach every context the kit builds, %{} by default, renamed with the fields by the bindings check, so a component coloring by them passes every check; colors the context refuses are a kit finding by path
 ```
 
 ```test:kit-schemas

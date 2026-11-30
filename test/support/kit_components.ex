@@ -1489,3 +1489,42 @@ defmodule Macaw.Component.Test.Broken.Held do
   defp markup(_flaw, held, scope, version, title),
     do: Map.get_lazy(held, {scope, version}, fn -> Keyed.row(title) end)
 end
+
+defmodule Macaw.Component.Test.Honest.Colors do
+  @moduledoc false
+  # A bound list that colors each row by the page's colors in its context (#103): it writes
+  # each row's key and the color the context declares for it, `none` where it declares none,
+  # so a context without the fixture's colors, or with a renamed field's colors left
+  # behind, draws otherwise.
+  use Macaw.Component, name: "test.honest.colors", kinds: [:content]
+  alias Macaw.Component.{Context, Test.Kit}
+  alias Macaw.Data.{Delivery, Table}
+
+  @impl true
+  def declarations(_settings),
+    do: {:ok, slots: %{"items" => %{requires: %{"key" => %{type: :category}}}}}
+
+  @impl true
+  def render(:content, %{drawn: :live, context: ctx, deliveries: deliveries} = assigns) do
+    field = Context.field(ctx, "items", "key")
+    rows = deliveries |> Map.fetch!("items") |> Delivery.named_rows!()
+
+    Kit.drawn_or(
+      assigns,
+      "<ul>" <>
+        Enum.map_join(rows, "", fn row ->
+          key = Table.get(row, field)
+
+          color =
+            case Context.color(ctx, field, key) do
+              {:ok, {:color, name}} -> name
+              _none -> "none"
+            end
+
+          "<li>#{key}: #{color}</li>"
+        end) <> "</ul>"
+    )
+  end
+
+  def render(:content, assigns), do: Kit.drawn_or(assigns, "")
+end

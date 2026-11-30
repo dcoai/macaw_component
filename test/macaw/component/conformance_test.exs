@@ -725,6 +725,36 @@ defmodule Macaw.Component.ConformanceTest do
              ~s(order for "rows" can't be resolved by the fixture's bindings)
   end
 
+  @tag verifies: "kit-colors"
+  test "a fixture's colors reach every context, renamed with the fields; bad ones are findings" do
+    rows = [%{"k" => "ios"}, %{"k" => "web"}]
+
+    fixture = %{
+      deliveries: %{"items" => Delivery.new!(rows)},
+      bindings: %{"items" => %{"key" => "k"}},
+      colors: %{"k" => %{"ios" => {:color, "info"}}}
+    }
+
+    # Every check passes, the bindings check among them: it renames `k`, and its colors
+    # follow it, so the renamed render colors `ios` as the given one does.
+    assert Conformance.check(Honest.Colors, fixtures: [fixture], now: @now) == []
+
+    render = Macaw.Component.Conformance.Render
+    {[built], []} = render.fixtures([fixture])
+    opts = [size: {640, 400}, theme: Macaw.Layers.Theme.default(), now: @now]
+    assert render.context(opts, built).colors == fixture.colors
+
+    {[bare], []} = render.fixtures([%{}])
+    assert bare.colors == %{}
+
+    kit = &{:kit, {{"options", nil, nil}, &1}}
+
+    assert Conformance.check(:kinds, Honest.Colors,
+             fixtures: [%{fixture | colors: %{"k" => %{"ios" => "#ff0000"}}}],
+             now: @now
+           ) == [kit.({[:fixtures, 0, :colors, "k", "ios"], :not_a_color})]
+  end
+
   @tag verifies: "kit-schemas"
   test "a fixture's schemas reach the context; a bound delivery's schema must be given and match" do
     attrs = %{v: %{type: :number, unit: "ms"}, w: %{type: :number, unit: "s"}}

@@ -17,7 +17,8 @@ if Code.ensure_loaded?(LazyHTML) do
       :bindings,
       :schemas,
       :requests,
-      :selection
+      :selection,
+      :colors
     ]
 
     @doc false
@@ -42,11 +43,15 @@ if Code.ensure_loaded?(LazyHTML) do
             bindings: %{},
             schemas: %{},
             requests: %{},
-            selection: nil
+            selection: nil,
+            colors: %{}
           }
 
           {schemas, schema_faults} = schemas(Map.get(fixture, :schemas, %{}), i)
-          {%{Map.merge(defaults, fixture) | schemas: schemas}, faults ++ unknown ++ schema_faults}
+          color_faults = colors(Map.get(fixture, :colors, %{}), i)
+
+          {%{Map.merge(defaults, fixture) | schemas: schemas},
+           faults ++ unknown ++ schema_faults ++ color_faults}
         else
           {nil, faults ++ [{[:fixtures, i], {:type, :map}}]}
         end
@@ -76,6 +81,17 @@ if Code.ensure_loaded?(LazyHTML) do
     end
 
     defp schemas(_schemas, i), do: {%{}, [{[:fixtures, i, :schemas], {:type, :map}}]}
+
+    # A fixture's colors, judged as `Context.new/1` judges them (#103): its faults under
+    # the fixture, so every context the kit builds from the fixture builds.
+    defp colors(colors, i) do
+      filler = [mode: :live, instance: "kit-a", size: {1, 1}, now: ~U[2000-01-01 00:00:00Z]]
+
+      case Context.new(filler ++ [colors: colors]) do
+        {:ok, _context} -> []
+        {:error, faults} -> for {path, why} <- faults, do: {[:fixtures, i | path], why}
+      end
+    end
 
     @doc false
     # The faults of every fixture's context, under its index: bindings or a selection the
@@ -120,7 +136,8 @@ if Code.ensure_loaded?(LazyHTML) do
           theme: Keyword.fetch!(opts, :theme),
           now: Keyword.fetch!(opts, :now),
           bindings: fixture.bindings,
-          schemas: fixture.schemas
+          schemas: fixture.schemas,
+          colors: fixture.colors
         ],
         overrides
       )
