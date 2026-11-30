@@ -2,8 +2,8 @@ defmodule Macaw.Component.Context do
   @moduledoc """
   The context a component renders in (spec/02 §2): its mode, instance, size, the
   display's pixel ratio, root font size, heading level, theme, the viewer's preferences
-  and motion preference, the holder's now, the cell's resolved bindings, and each bound
-  slot's schema.
+  and motion preference, the holder's now, the cell's resolved bindings, each bound
+  slot's schema, and the colors the page or design declares for a field's values.
 
   `ratio` is how many device pixels a CSS pixel holds where the instance is shown, `1`
   until a hook's size report says otherwise; `motion` is `:reduce` when the viewer asks
@@ -39,7 +39,7 @@ defmodule Macaw.Component.Context do
   alias Macaw.Component.Mode
   alias Macaw.Data.Format.Locale
   alias Macaw.Data.{Schema, Table}
-  alias Macaw.Layers.Theme
+  alias Macaw.Layers.{Color, Theme}
 
   @fields [
     :mode,
@@ -56,10 +56,20 @@ defmodule Macaw.Component.Context do
     :bindings,
     :schemas,
     :link,
-    :selection
+    :selection,
+    :colors
   ]
   @required [:mode, :instance, :size, :now]
-  @stable [:instance, :root_font_size, :heading_level, :theme, :preferences, :bindings, :schemas]
+  @stable [
+    :instance,
+    :root_font_size,
+    :heading_level,
+    :theme,
+    :preferences,
+    :bindings,
+    :schemas,
+    :colors
+  ]
   @motions [:full, :reduce]
   @local ~r/\A[A-Za-z0-9_-]+\z/
 
@@ -83,7 +93,8 @@ defmodule Macaw.Component.Context do
             bindings: %{},
             schemas: %{},
             link: nil,
-            selection: nil
+            selection: nil,
+            colors: %{}
 
   @typedoc """
   The selection the host hands the cell (spec/02 §2), in the shape a contained cell is
@@ -115,8 +126,16 @@ defmodule Macaw.Component.Context do
           bindings: %{String.t() => %{String.t() => String.t() | [String.t(), ...]}},
           schemas: %{String.t() => Schema.t()},
           link: (Macaw.Component.Client.link_event() -> String.t() | nil) | nil,
-          selection: selection()
+          selection: selection(),
+          colors: colors()
         }
+
+  @typedoc """
+  The page's or design's colors for a field's values (spec/02 §2, #101): `%{field =>
+  %{value => color}}`, each field named as the schema spells it and each color a color
+  value (`Macaw.Layers.Color`: a literal, or a theme's color or a transform of one).
+  """
+  @type colors :: %{String.t() => %{term() => term()}}
 
   @doc "The motion preferences, `:full` then `:reduce` (spec/02 §2)."
   @spec motions() :: [motion(), ...]
@@ -133,7 +152,7 @@ defmodule Macaw.Component.Context do
   `motion`, `now`, `link`, `selection`) change from render to render.
 
       iex> Macaw.Component.Context.stable_fields()
-      [:instance, :root_font_size, :heading_level, :theme, :preferences, :bindings, :schemas]
+      [:instance, :root_font_size, :heading_level, :theme, :preferences, :bindings, :schemas, :colors]
   """
   @spec stable_fields() :: [atom(), ...]
   def stable_fields, do: @stable
@@ -160,7 +179,10 @@ defmodule Macaw.Component.Context do
   `Locale` is `{[:preferences, :locale], :not_a_locale}`. A `selection` that is neither
   `nil` nor a non-empty list of maps of exactly `fields`, a non-empty list of non-empty
   strings, and `value`, a scalar (no `nil`, list or plain map), is
-  `{[:selection], :not_a_selection}`.
+  `{[:selection], :not_a_selection}`. `colors`, `%{}` by default, is `%{field => %{value
+  => color}}` (#101): a field that is not a non-empty string is `{[:colors, field],
+  :bad_name}`, a field's values that are no map `{[:colors, field], :not_a_map}`, and a
+  color that is no color value `{[:colors, field, value], :not_a_color}`.
   """
   @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Component.fault(), ...]}
   def new(attrs) when is_list(attrs), do: attrs |> given({blank(), %{}, 0}) |> answer()
@@ -269,6 +291,23 @@ defmodule Macaw.Component.Context do
 
   defp faults(:schemas, _schemas), do: [{[:schemas], :not_a_map}]
 
+  defp faults(:colors, %{} = colors) when not is_struct(colors) do
+    Enum.flat_map(colors, fn
+      {field, %{} = values} when not is_struct(values) ->
+        name = if name?(field), do: [], else: [{[:colors, field], :bad_name}]
+
+        name ++
+          for {value, color} <- values,
+              not color?(color),
+              do: {[:colors, field, value], :not_a_color}
+
+      {field, _values} ->
+        [{[:colors, field], :not_a_map}]
+    end)
+  end
+
+  defp faults(:colors, _colors), do: [{[:colors], :not_a_map}]
+
   defp faults(key, value) do
     case fault(key, value) do
       nil -> []
@@ -333,6 +372,17 @@ defmodule Macaw.Component.Context do
   defp role_faults(path, _roles), do: [{path, :not_a_map}]
 
   defp name?(name), do: is_binary(name) and name != ""
+
+  # A color value a theme reads (macaw_layers 04 §1.3), every theme name it reads one a
+  # theme may hold: a literal, or a theme's color or a transform of one. Never a string.
+  defp color?(term), do: Color.value?(term) and Enum.all?(color_names(term), &Color.name?/1)
+
+  defp color_names({:color, name}), do: [name]
+  defp color_names({:ramp, name, _t}), do: [name]
+  defp color_names({:blend, colors}), do: Enum.flat_map(colors, &color_names/1)
+  defp color_names({:contrast, c}), do: color_names(c)
+  defp color_names({_op, c, _t}), do: color_names(c)
+  defp color_names(_literal_or_slot), do: []
 
   # A selection is a non-empty proper list of entries, each a map of exactly `fields`, a
   # non-empty proper list of names, and `value`, a scalar: no `nil`, list or plain map.
@@ -416,6 +466,40 @@ defmodule Macaw.Component.Context do
     do: Table.get(row, field) == value or held?(row, rest, value)
 
   defp held?(_row, [], _value), do: false
+
+  @doc """
+  The color the page or design declares for `value` of `field` (spec/02 §2, #101):
+  `{:ok, color}`, or `:error` when it declares none. The field is read by either spelling
+  of its name, and a value by the term it is, an atom also by its spelling, as a table
+  reads a category back as its string.
+
+  Precedence is the reader's: a component colors a value by this mapping first, then by
+  the value's `status` role, then by its position in the series.
+
+      iex> {:ok, ctx} = Macaw.Component.Context.new(mode: :live, instance: "c", size: {1, 1}, now: ~U[2026-10-28 12:00:00Z], colors: %{"platform" => %{"ios" => {:color, "info"}}})
+      iex> {Macaw.Component.Context.color(ctx, :platform, :ios), Macaw.Component.Context.color(ctx, "platform", "web")}
+      {{:ok, {:color, "info"}}, :error}
+  """
+  @spec color(t(), String.t() | atom(), term()) :: {:ok, term()} | :error
+  def color(%__MODULE__{colors: colors}, field, value) do
+    with {:ok, values} <- Map.fetch(colors, spelled(field)) do
+      case Map.fetch(values, value) do
+        {:ok, color} ->
+          {:ok, color}
+
+        :error when is_atom(value) and value not in [nil, true, false] ->
+          Map.fetch(values, Atom.to_string(value))
+
+        :error ->
+          :error
+      end
+    end
+  end
+
+  defp spelled(field) when is_atom(field) and field not in [nil, true, false],
+    do: Atom.to_string(field)
+
+  defp spelled(field), do: field
 
   @doc """
   An element id unique to the instance, `"<instance>-<local>"`, stable across renders.

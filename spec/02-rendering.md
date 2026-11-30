@@ -76,6 +76,7 @@ held is nil when left out, kept as given when a map, and any other value a bad_v
 | `schemas` | each bound slot's schema, `%{slot => %Macaw.Data.Schema{}}`: the schema its source describes | `%{}` |
 | `link` | the host's link builder (§8.4): `nil`, or a function of one argument from an event to the `href` it would give; a component reads it only through `Client.link/3` | `nil` |
 | `selection` | the selection the host hands the cell, `nil \| [%{fields: [field, …], value: value}, …]`: one entry per field of the identity, in name order, each with the cell's fields that are that field through the surface's links and the value | `nil` |
+| `colors` | the colors the page or design declares for a field's values, `%{field => %{value => color}}`, each color a color value (`Macaw.Layers.Color`) | `%{}` |
 
 - **The host computes it.** On a page, the core computes each instance's context; elsewhere (a visualize chart in a plain LiveView, a test) the adopter builds one. The component never knows which ([macaw_compose 05 §7](https://github.com/dcoai/macaw/blob/main/spec/05-components.md#components-libraries)).
 - **`now` is never a clock read** by the component: a Macaw surface supplies its own clock, which tests and replays control. A standalone holder may default its now to the wall clock, injectably ([macaw_data 01 §8.1](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event-rules)).
@@ -117,6 +118,16 @@ bindings default to %{}, carry each slot's resolved role-to-field map, and a bad
 
 ```test:context-schemas
 schemas default to %{} and carry each slot's schema; label/3 answers a field's label or its name, unit/3 its unit or nil, also for a slot or field without one; a bad schemas map, slot name or schema is a fault at its path under schemas
+```
+
+**The colors a page declares arrive in the context** (#101, for [macaw spec/06](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md) and [macaw_frame 02 §7.3](https://github.com/dcoai/macaw_frame/blob/main/spec/02-document.md)). Data holds no color ([macaw_data 01 §1.7](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-colors)), so the color a page wants for a field's values, a team's or a platform's, is the page's or the design's to declare, and the host hands it to every cell in `colors`:
+- **`%{}` is the default**, and a component that ignores it draws unchanged. It is a stable field (§1): a change prepares the placement again.
+- **`Context.new/1` judges it** in its one pass: a field that is not a non-empty string is `{[:colors, field], :bad_name}`, a field's values that are no map `{[:colors, field], :not_a_map}`, and a color that is no color value, a string among them, `{[:colors, field, value], :not_a_color}`.
+- **`Context.color(context, field, value)`** answers `{:ok, color}` or `:error`, so every component looks a value up alike: the field by either spelling, the value by the term it is, an atom also by its spelling, as a table reads a category back.
+- **Precedence is the reader's,** and every reader applies the same: the mapping's color, then the value's `status` role, then its position in the series. A Frame and its Legend therefore show a value in one color.
+
+```test:context-colors
+colors default to %{} and carry the page's colors; color/3 finds a value's color by either spelling of the field and an atom value by its spelling, :error for an undeclared one; a bad field, a field's values that are no map and a non-color, a string among them, are faults at their paths under colors, every one at once; validated/1 keeps them
 ```
 
 ```test:context-locale

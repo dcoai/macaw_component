@@ -177,7 +177,8 @@ defmodule Macaw.Component.RenderingTest do
                :theme,
                :preferences,
                :bindings,
-               :schemas
+               :schemas,
+               :colors
              ]
 
     assert Context.stable_fields() -- Context.fields() == []
@@ -210,7 +211,8 @@ defmodule Macaw.Component.RenderingTest do
                :bindings,
                :schemas,
                :link,
-               :selection
+               :selection,
+               :colors
              ]
 
     assert {:error, faults} =
@@ -696,6 +698,42 @@ defmodule Macaw.Component.RenderingTest do
       assert {:error, [{[:bindings | _], _reason}]} =
                Context.new(mode: :live, instance: "c1", size: {1, 1}, now: @now, bindings: bad)
     end
+  end
+
+  @tag verifies: "context-colors"
+  test "a context carries the page's colors; color/3 looks a value up, every bad one a fault" do
+    import Macaw.Layers.Color, only: [sigil_RGB: 2]
+
+    assert context().colors == %{}
+
+    colors = %{"platform" => %{"ios" => ~RGB"#3b6fa8", 7 => {:color, "good"}}}
+    ctx = context(colors: colors)
+
+    assert ctx.colors == colors
+    assert Context.color(ctx, "platform", "ios") == {:ok, ~RGB"#3b6fa8"}
+    assert Context.color(ctx, :platform, :ios) == {:ok, ~RGB"#3b6fa8"}
+    assert Context.color(ctx, "platform", 7) == {:ok, {:color, "good"}}
+    assert Context.color(ctx, "platform", "web") == :error
+    assert Context.color(ctx, "team", "a") == :error
+
+    base = [mode: :live, instance: "c1", size: {640, 400}, now: @now]
+
+    assert {:error, faults} =
+             Context.new(
+               base ++
+                 [colors: %{"" => %{}, "a" => :red, "b" => %{"x" => "#ff0000", "y" => 3}}]
+             )
+
+    assert Enum.sort(faults) ==
+             Enum.sort([
+               {[:colors, ""], :bad_name},
+               {[:colors, "a"], :not_a_map},
+               {[:colors, "b", "x"], :not_a_color},
+               {[:colors, "b", "y"], :not_a_color}
+             ])
+
+    assert Context.new(base ++ [colors: [:red]]) == {:error, [{[:colors], :not_a_map}]}
+    assert Context.validated(base ++ [colors: colors]).colors == colors
   end
 
   @tag verifies: "context-schemas"
