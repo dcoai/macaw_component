@@ -69,10 +69,20 @@ defmodule Macaw.Component.MixProject do
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_layers.git",
        ref: "4fe244fd89e825001786fc1ef31d84672c77156b"},
       # Parameters, schemas, deliveries and the interaction event (spec/00 §2): no color, a
-      # column of colors :term (macaw_data#447), on macaw_base and without layers (#467).
+      # column of colors :term (macaw_data#447), on macaw_base and macaw_units, without
+      # layers or format (macaw_data#467, #469).
       {:macaw_data,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "2d3b250a9a4e946c0142641310f0ea6871bc5395"},
+       ref: "6cd29cbce985d450be41d2a20265a05425fc27af"},
+      # A slot's quantity (spec/01 §1.4): the quantities as meaning (macaw#478 step 4, #109).
+      {:macaw_units,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_units.git",
+       ref: "2ae8303da5545297c4af3cfee79cedf44f79a0a6"},
+      # The viewer's locale and unit system in the render context (spec/02 §2): presentation
+      # (macaw#478 step 5, #109).
+      {:macaw_format,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_format.git",
+       ref: "83046860286b07a6d4d78ef47f13111a9f964383"},
       # The safe-markup protocol a render answers in (spec/00 §2); not Phoenix, not LiveView.
       {:phoenix_html, "~> 4.1"},
       # The conformance kit reads renders with it, and compiles only when it is present.

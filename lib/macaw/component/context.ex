@@ -37,7 +37,7 @@ defmodule Macaw.Component.Context do
   """
 
   alias Macaw.Component.Mode
-  alias Macaw.Data.Format.Locale
+  alias Macaw.Format.Locale
   alias Macaw.Data.{Schema, Table}
   alias Macaw.Layers.{Color, Theme}
 
@@ -174,8 +174,8 @@ defmodule Macaw.Component.Context do
   `{[:link], :not_a_function}`. A `ratio` that is no positive number is
   `{[:ratio], :not_positive}`, and a `motion` other than `:full` or `:reduce`
   `{[:motion], {:unknown_motion, motion}}`. The `preferences` are `zone`, `units`,
-  `shortcuts` and `locale`, the viewer's `%Macaw.Data.Format.Locale{}`: preferences that
-  leave `locale` out carry `Macaw.Data.Format.Locale.english()`, and a `locale` that is no
+  `shortcuts` and `locale`, the viewer's `%Macaw.Format.Locale{}`: preferences that
+  leave `locale` out carry `Macaw.Format.Locale.english()`, and a `locale` that is no
   `Locale` is `{[:preferences, :locale], :not_a_locale}`. A `selection` that is neither
   `nil` nor a non-empty list of maps of exactly `fields`, a non-empty list of non-empty
   strings, and `value`, a scalar (no `nil`, list or plain map), is
@@ -197,7 +197,7 @@ defmodule Macaw.Component.Context do
   as a host's own validation produced them; this constructor checks none of it. For such
   input it answers the context `new/1` answers, its defaults filled in the same way: the
   theme `Macaw.Layers.Theme.default()` when none is given, and preferences that leave
-  `locale` out carrying `Macaw.Data.Format.Locale.english()`.
+  `locale` out carrying `Macaw.Format.Locale.english()`.
 
   Use it where the host builds a context per cell per render from parts it validated
   once, such as a cell's bindings and schemas; anything else goes through `new/1`, which
@@ -344,7 +344,7 @@ defmodule Macaw.Component.Context do
        when map_size(p) == 3 do
     cond do
       not (is_binary(zone) and zone != "") -> {:zone, zone}
-      units not in Macaw.Data.Quantity.systems() -> {:units, units}
+      units not in Macaw.Format.Quantity.systems() -> {:units, units}
       not (is_map(shortcuts) and not is_struct(shortcuts)) -> {:shortcuts, shortcuts}
       true -> nil
     end

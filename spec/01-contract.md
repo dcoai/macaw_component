@@ -196,7 +196,7 @@ A **slot** is a typed input: `%{requires: %{role => requirement}, doc: "…"}`. 
 | `type` | one of the six data-model types, or a non-empty list of them | required | the field's type |
 | `window` | a boolean | `false` | the field must be the source's window field ([macaw_data 01 §1.5](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-window)) |
 | `identity` | a boolean | `false` | the field must be declared identity ([§1.4 of the schema](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-identity)) |
-| `quantity` | one of `Macaw.Data.Quantity.all/0` | `nil` | the field must measure it |
+| `quantity` | one of `Macaw.Units.Quantity.all/0` | `nil` | the field must measure it |
 | `many` | a boolean | `false` | the role takes one or more fields (a chart's series) |
 | `optional` | a boolean | `false` | the role may be left unbound |
 | `doc` | a string | `nil` | the role's meaning for a person |

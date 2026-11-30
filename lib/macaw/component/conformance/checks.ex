@@ -30,7 +30,7 @@ if Code.ensure_loaded?(LazyHTML) do
     @context_probes [ratio: 2, motion: :reduce, locale: :german]
 
     # German, the :context check's locale that is not English's.
-    @german %Macaw.Data.Format.Locale{
+    @german %Macaw.Format.Locale{
       decimal: ",",
       thousands: ".",
       currency: {"", " €"},

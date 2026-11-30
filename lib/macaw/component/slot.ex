@@ -7,7 +7,8 @@ defmodule Macaw.Component.Slot do
   data flows, so a component author and every host check bindings the same way.
   """
 
-  alias Macaw.Data.{Quantity, Schema}
+  alias Macaw.Data.Schema
+  alias Macaw.Units.Quantity
   alias Macaw.Data.Source.Order
 
   # macaw_data's types (its 01 §1.2). It holds no color: a column of colors is `:term`, and

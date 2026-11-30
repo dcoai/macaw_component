@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking: macaw_units' and macaw_format's names** (#110, #109, dco-tek/macaw/macaw#478 steps 4–5). macaw_component takes macaw_data 6cd29cb (no units or format of its own, macaw_data#469), and macaw_units and macaw_format directly, by git until the family's release. A slot's quantity is one of `Macaw.Units.Quantity.all/0`; the render context's locale is a `%Macaw.Format.Locale{}` and its unit system one of `Macaw.Format.Quantity.systems/0` (were macaw_data's). A test keeps every moved name out of lib/ and test/.
 - **Breaking: macaw_base's names** (#108, #107, dco-tek/macaw/macaw#478 step 3). macaw_component takes macaw_base, macaw_layers (on base, macaw_layers#69) and macaw_data (on base, without layers, macaw_data#467) by git until the family's release. Types that named Macaw.Layers.Fault.t() (`Proxy.digest/1`, `Conformance` checks and fixtures) name `Macaw.Base.Fault.t()`. A route's digest is `Macaw.Base.Encoding.digest/1`'s, byte for byte the same. The kit formats its findings with its own words, then layers' (`Macaw.Layers.Words`), then the general ones.
 - **macaw_data `~> 0.20.1`** (#106, #105): 0.20.1 formats a measure at its cost before ucum (dco-tek/macaw/macaw_data#458, #459).
 - **macaw_data `~> 0.20.0` from Hex** (#104). 0.20.0 holds no color and reads units through `ucum` (dco-tek/macaw/macaw_data#447, #441). macaw_component takes it from Hex where it was pinned by git at #447's merge.

@@ -9,7 +9,7 @@ defmodule Macaw.Component.RenderingTest do
   alias Macaw.Component.Test.{Broken, Cards, Scene, Work}
   alias Macaw.Component.Test.Honest.Stat
   alias Macaw.Data.Delivery
-  alias Macaw.Data.Format.Locale
+  alias Macaw.Format.Locale
 
   doctest Context
   doctest Mode

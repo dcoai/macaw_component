@@ -15,9 +15,17 @@
 - **`macaw_base`**: what every Macaw package shares, the fault and its formatter, names and the canonical digest a route cites ([macaw_base 01](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base)).
 - **`macaw_layers`**: themes, their roles and cues ([macaw_layers 04](https://github.com/dcoai/macaw_layers/blob/main/spec/04-themes.md)), which drawn states and the color rule use.
 - **`macaw_data`**: the parameter shape, the schema a slot's requirements are checked against, deliveries and the interaction event ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md)).
+- **`macaw_units`**: the quantities a slot may require its field to measure ([macaw_units 01](https://github.com/dcoai/macaw_units/blob/main/spec/01-units.md#quantities)).
+- **`macaw_format`**: the viewer's locale and unit system the render context carries ([macaw_format 01](https://github.com/dcoai/macaw_format/blob/main/spec/01-format.md#format-locale)).
 - **`phoenix_html`**: the safe-markup protocol a render answers in, so a component writes HEEx or plain safe iodata alike. Not Phoenix and not LiveView: a component that uses `~H` brings `phoenix_live_view` itself.
 - **`lazy_html`, optional**: the HTML parser the conformance kit reads renders with. It is what LiveView's own test helpers use, so a component author testing with LiveView already has it; the kit compiles only when it is present, and nothing else needs it.
 - Elixir, at the version `mix.exs` requires. In dev and test only: `stream_data` and `surfex`.
+
+**Each module is named where it lives since the package split** (macaw#478): no code or test names a module that moved from macaw_layers to macaw_base, or from macaw_data to macaw_units or macaw_format.
+
+```test:component-dependencies-moved
+no file under lib/ or test/ names Macaw.Layers.Names, Vocabulary, Fault, Version, Digest or Callback, Macaw.Layers.Document's digest or encode, or Macaw.Data.Unit, Quantity or Format
+```
 
 ## 3. Order of work and stability {#component-order}
 
