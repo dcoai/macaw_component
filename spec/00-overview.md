@@ -12,6 +12,7 @@
 
 ## 2. Dependencies {#component-dependencies}
 
+- **`macaw_base`**: what every Macaw package shares, the fault and its formatter, names and the canonical digest a route cites ([macaw_base 01](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base)).
 - **`macaw_layers`**: themes, their roles and cues ([macaw_layers 04](https://github.com/dcoai/macaw_layers/blob/main/spec/04-themes.md)), which drawn states and the color rule use.
 - **`macaw_data`**: the parameter shape, the schema a slot's requirements are checked against, deliveries and the interaction event ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md)).
 - **`phoenix_html`**: the safe-markup protocol a render answers in, so a component writes HEEx or plain safe iodata alike. Not Phoenix and not LiveView: a component that uses `~H` brings `phoenix_live_view` itself.

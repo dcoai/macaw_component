@@ -322,7 +322,7 @@ defmodule Macaw.Component.DeclarationsTest do
     route = %{name: "tiles", url: "https://tiles.example/{z}/{x}/{y}.png", types: ["image/png"]}
     values = %{"z" => "1", "x" => "0", "y" => "0"}
 
-    {:ok, full} = Macaw.Layers.Document.digest({route.url, route.types})
+    {:ok, full} = Macaw.Base.Encoding.digest({route.url, route.types})
     assert Proxy.digest(route) == {:ok, binary_part(full, 0, 16)}
 
     assert Proxy.path("geo.map", route, values) ==

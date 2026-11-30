@@ -81,7 +81,7 @@ if Code.ensure_loaded?(LazyHTML) do
         iex> Macaw.Component.Conformance.checks(:audio)
         {:error, [{[], {:enum, [:visual]}}]}
     """
-    @spec checks(atom()) :: {:ok, [atom(), ...]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+    @spec checks(atom()) :: {:ok, [atom(), ...]} | {:error, [Macaw.Base.Fault.t(), ...]}
     def checks(set) do
       case List.keyfind(@sets, set, 0) do
         {^set, checks} -> {:ok, checks}
@@ -153,14 +153,19 @@ if Code.ensure_loaded?(LazyHTML) do
           {:ok, opts}
 
         faults ->
-          faults |> Macaw.Layers.Fault.sort() |> Enum.map(&{:kit, {{"options", nil, nil}, &1}})
+          faults |> Macaw.Base.Fault.sort() |> Enum.map(&{:kit, {{"options", nil, nil}, &1}})
       end
     end
 
     @doc "A finding as a line a person reads."
     @spec format(finding()) :: String.t()
     def format({:kit, {{"options", nil, nil}, fault}}),
-      do: "kit: " <> Macaw.Layers.Fault.format(fault, root: "options", words: &kit_words/1)
+      do:
+        "kit: " <>
+          Macaw.Base.Fault.format(fault,
+            root: "options",
+            words: [&kit_words/1, &Macaw.Layers.Words.words/1]
+          )
 
     def format({check, {{fixture, kind, mode}, what}}) do
       where =
@@ -318,7 +323,7 @@ if Code.ensure_loaded?(LazyHTML) do
     defp words(other), do: inspect(other)
 
     defp kit_words(:not_a_component), do: "is not a component: it doesn't use Macaw.Component"
-    defp kit_words(other), do: inspect(other)
+    defp kit_words(_other), do: nil
 
     @doc """
     Writes one test per check, then per check of each set in `check_sets:`, in a

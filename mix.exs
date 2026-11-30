@@ -57,12 +57,22 @@ defmodule Macaw.Component.MixProject do
 
   defp deps do
     [
-      # Themes, their roles and cues (spec/00 §2).
-      {:macaw_layers, "~> 0.5.0"},
-      # Parameters, schemas, deliveries and the interaction event (spec/00 §2): 0.20 holds
-      # no color and types a column of colors :term (macaw_data#447, #99, #104); 0.20.1
-      # formats a measure at its cost before ucum (macaw_data#459, #106).
-      {:macaw_data, "~> 0.20.1"},
+      # The package split (macaw#478, #107): what every package shares is macaw_base's, and
+      # macaw_layers and macaw_data take it from there. All three by git until the family's
+      # coordinated release; CI fetches them with the job's token (.gitlab-ci.yml).
+      # Faults, names and the digest (spec/00 §2).
+      {:macaw_base,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_base.git",
+       ref: "3da126d35435f7a44625d5063780258964c8bec1"},
+      # Themes, their roles and cues (spec/00 §2), on macaw_base (macaw_layers#69).
+      {:macaw_layers,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_layers.git",
+       ref: "4fe244fd89e825001786fc1ef31d84672c77156b"},
+      # Parameters, schemas, deliveries and the interaction event (spec/00 §2): no color, a
+      # column of colors :term (macaw_data#447), on macaw_base and without layers (#467).
+      {:macaw_data,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
+       ref: "2d3b250a9a4e946c0142641310f0ea6871bc5395"},
       # The safe-markup protocol a render answers in (spec/00 §2); not Phoenix, not LiveView.
       {:phoenix_html, "~> 4.1"},
       # The conformance kit reads renders with it, and compiles only when it is present.

@@ -24,7 +24,7 @@ if Code.ensure_loaded?(LazyHTML) do
     @doc false
     # The fixtures with their defaults, and every fault by path under [:fixtures]: a
     # fixture that is no map, a key no fixture takes.
-    @spec fixtures(term()) :: {[map()], [Macaw.Layers.Fault.t()]}
+    @spec fixtures(term()) :: {[map()], [Macaw.Base.Fault.t()]}
     def fixtures(fixtures) when is_list(fixtures) and fixtures != [] do
       fixtures
       |> Enum.with_index()
@@ -97,7 +97,7 @@ if Code.ensure_loaded?(LazyHTML) do
     # The faults of every fixture's context, under its index: bindings or a selection the
     # context refuses, judged before anything renders, so `context/3` never meets one. The
     # selection is judged here and carried only by the :selection check's contexts.
-    @spec context_faults(keyword()) :: [Macaw.Layers.Fault.t()]
+    @spec context_faults(keyword()) :: [Macaw.Base.Fault.t()]
     def context_faults(opts) do
       for {fixture, i} <- Enum.with_index(Keyword.fetch!(opts, :fixtures)),
           {:error, faults} <- [

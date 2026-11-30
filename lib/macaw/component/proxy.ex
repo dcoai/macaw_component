@@ -10,7 +10,7 @@ defmodule Macaw.Component.Proxy do
       true
   """
 
-  alias Macaw.Layers.Document
+  alias Macaw.Base.Encoding
 
   @keys [:name, :url, :types]
   @placeholder ~r/\{([a-z_][a-z0-9_]*)\}/
@@ -69,17 +69,17 @@ defmodule Macaw.Component.Proxy do
 
   @doc """
   A route's digest (spec/01 §1.8): the first 16 hex digits of
-  `Macaw.Layers.Document.digest/1` of `{url, types}`, so two routes of one name with
+  `Macaw.Base.Encoding.digest/1` of `{url, types}`, so two routes of one name with
   different templates or types have different digests. Types that are not data are
-  `{:error, faults}`, as `Document.digest/1` answers them.
+  `{:error, faults}`, as `Encoding.digest/1` answers them.
 
       iex> Macaw.Component.Proxy.digest(%{name: "t", url: "https://a.example/{z}", types: ["image/png"]})
       ...> |> elem(1) |> String.length()
       16
   """
-  @spec digest(route()) :: {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec digest(route()) :: {:ok, String.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def digest(%{url: url, types: types}) when is_binary(url) and is_list(types) do
-    with {:ok, hex} <- Document.digest({url, types}), do: {:ok, binary_part(hex, 0, 16)}
+    with {:ok, hex} <- Encoding.digest({url, types}), do: {:ok, binary_part(hex, 0, 16)}
   end
 
   @doc """
@@ -91,7 +91,7 @@ defmodule Macaw.Component.Proxy do
   """
   @spec path(String.t(), route(), %{String.t() => String.t()}) ::
           {:ok, String.t()}
-          | {:error, {:placeholders, [String.t(), ...]} | {:bad_route, [Macaw.Layers.Fault.t()]}}
+          | {:error, {:placeholders, [String.t(), ...]} | {:bad_route, [Macaw.Base.Fault.t()]}}
   def path(component, %{name: name} = route, values)
       when is_binary(component) and is_map(values) do
     with [] <- Enum.reject(placeholders(route), &Map.has_key?(values, &1)),
