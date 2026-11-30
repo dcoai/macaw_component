@@ -59,13 +59,9 @@ defmodule Macaw.Component.MixProject do
     [
       # Themes, their roles and cues (spec/00 §2).
       {:macaw_layers, "~> 0.5.0"},
-      # Parameters, schemas, deliveries and the interaction event (spec/00 §2). Pinned by
-      # commit to its main at macaw_data#447's merge, which holds no color and types a
-      # column of colors :term (#99), until the release carrying it; Hex ~> then. CI
-      # fetches it with the job's token, which macaw_data's allowlist names this project for.
-      {:macaw_data,
-       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "7cc7d6aa3b959b40b44e0a071f3bb743c8ee2a85"},
+      # Parameters, schemas, deliveries and the interaction event (spec/00 §2): 0.20.0
+      # holds no color and types a column of colors :term (macaw_data#447, #99, #104).
+      {:macaw_data, "~> 0.20.0"},
       # The safe-markup protocol a render answers in (spec/00 §2); not Phoenix, not LiveView.
       {:phoenix_html, "~> 4.1"},
       # The conformance kit reads renders with it, and compiles only when it is present.
