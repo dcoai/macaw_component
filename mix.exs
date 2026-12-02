@@ -2,7 +2,7 @@ defmodule Macaw.Component.MixProject do
   use Mix.Project
 
   @source_url "https://github.com/dcoai/macaw_component"
-  @version "0.12.0"
+  @version "0.13.0"
 
   def project do
     [
@@ -58,31 +58,20 @@ defmodule Macaw.Component.MixProject do
   defp deps do
     [
       # The package split (macaw#478, #107): what every package shares is macaw_base's, and
-      # macaw_layers and macaw_data take it from there. All three by git until the family's
-      # coordinated release; CI fetches them with the job's token (.gitlab-ci.yml).
+      # macaw_layers and macaw_data take it from there.
       # Faults, names and the digest (spec/00 §2).
-      {:macaw_base,
-       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_base.git",
-       ref: "3da126d35435f7a44625d5063780258964c8bec1"},
+      {:macaw_base, "~> 0.1.1"},
       # Themes, their roles and cues (spec/00 §2), on macaw_base (macaw_layers#69).
-      {:macaw_layers,
-       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_layers.git",
-       ref: "4fe244fd89e825001786fc1ef31d84672c77156b"},
+      {:macaw_layers, "~> 0.6.0"},
       # Parameters, schemas, deliveries and the interaction event (spec/00 §2): no color, a
       # column of colors :term (macaw_data#447), on macaw_base and macaw_units, without
       # layers or format (macaw_data#467, #469).
-      {:macaw_data,
-       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "6cd29cbce985d450be41d2a20265a05425fc27af"},
+      {:macaw_data, "~> 0.21.1"},
       # A slot's quantity (spec/01 §1.4): the quantities as meaning (macaw#478 step 4, #109).
-      {:macaw_units,
-       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_units.git",
-       ref: "2ae8303da5545297c4af3cfee79cedf44f79a0a6"},
+      {:macaw_units, "~> 0.1.0"},
       # The viewer's locale and unit system in the render context (spec/02 §2): presentation
       # (macaw#478 step 5, #109).
-      {:macaw_format,
-       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_format.git",
-       ref: "83046860286b07a6d4d78ef47f13111a9f964383"},
+      {:macaw_format, "~> 0.1.0"},
       # The safe-markup protocol a render answers in (spec/00 §2); not Phoenix, not LiveView.
       {:phoenix_html, "~> 4.1"},
       # The conformance kit reads renders with it, and compiles only when it is present.
